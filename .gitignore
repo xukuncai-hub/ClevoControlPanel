@@ -1,10 +1,5 @@
-# Build output
-bin/
-obj/
-.vs/
-.vscode/
-*.user
-*.suo
+# Rust build output
+target/
 *.pdb
 *.tmp
 
@@ -13,6 +8,10 @@ InsydeDCHU.dll
 *.exe
 crash.log
 *.log
+
+# Editor / IDE
+.vs/
+.vscode/
 
 # Internal notes
 .agents/

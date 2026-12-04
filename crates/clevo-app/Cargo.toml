@@ -1,0 +1,22 @@
+[package]
+name = "clevo-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clevo-core = { path = "../clevo-core" }
+png = "0.18"
+rune = { git = "https://github.com/anomalyco/rune", rev = "c9fb705446913bf203fb29cb96e8ccc4a1d6ad1f" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
