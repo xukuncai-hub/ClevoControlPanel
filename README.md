@@ -19,8 +19,16 @@
 
 <table>
   <tr>
-    <td align="center"><b>浅色通透 · 液态玻璃（性能与实时遥测）</b><br><img src="docs/preview-light.jpg" alt="浅色通透模式" width="440"/></td>
-    <td align="center"><b>深色曜石 · 系统设置与自定义通透度</b><br><img src="docs/preview-dark.jpg" alt="深色曜石模式" width="440"/></td>
+    <td align="center"><b>⚡ 性能模式 & 实时温度趋势</b><br><img src="docs/preview-performance.jpg" alt="性能模式" width="420"/></td>
+    <td align="center"><b>🌀 散热策略 & 应急熔断</b><br><img src="docs/preview-cooling.jpg" alt="散热与风扇" width="420"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>⌨️ 键盘背光 & 动态灯效</b><br><img src="docs/preview-lighting.jpg" alt="键盘灯效" width="420"/></td>
+    <td align="center"><b>💻 设备管理 & 屏幕护眼</b><br><img src="docs/preview-devices.jpg" alt="设备管理" width="420"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>⚙️ 系统设置 & 液态玻璃主题</b><br><img src="docs/preview-settings.jpg" alt="系统设置" width="420"/></td>
+    <td align="center"><b>🌙 深色曜石模式</b><br><img src="docs/preview-dark.jpg" alt="深色模式" width="420"/></td>
   </tr>
 </table>
 
@@ -101,8 +109,21 @@ cargo build --release -p clevo-app
 
 ---
 
-## 许可证与免责声明
+## 关于项目
 
-- 本项目代码采用 [MIT License](LICENSE) 开源；原作者：**xukuncai**（`xukuncai0001@gmail.com`）。
-- OEM 的 `InsydeDCHU.dll`、`AcpiBridge` 驱动及相关固件不包含在本仓库中，其版权归原厂所有。
+| 项目 | 说明 |
+| :--- | :--- |
+| **当前版本** | `v1.0.0` |
+| **技术栈** | Rust 2024 · [Rune GPU UI](https://github.com/anomalyco/rune) · DirectX 12 / Windows 11 Acrylic |
+| **作者** | **xukuncai** |
+| **联系邮箱** | `xukuncai0001@gmail.com` |
+| **开源协议** | [MIT License](LICENSE) |
+
+如果这个项目对你有帮助，欢迎点一个 **Star ⭐** 或提交 **Issue / PR** 反馈更多蓝天模具机型的适配情况！
+
+---
+
+## 免责声明
+
+- OEM 的 `InsydeDCHU.dll`、`AcpiBridge` 驱动及相关固件不包含在本仓库及 Release 压缩包中，其版权归原厂所有；用户需自行确保本机已安装官方驱动环境。
 - 本项目与 Clevo、Insyde 及任何 OEM 厂商无官方关联。风扇、功耗与硬件开关控制存在一定风险，请在确认自身机型兼容性后使用。
