@@ -4,6 +4,8 @@
 
 **轻量级蓝天（Clevo）模具硬件控制面板 · Rust + GPU 原生液态玻璃界面**
 
+**简体中文** | [English](README_en.md)
+
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-orange?logo=rust)](https://www.rust-lang.org/)
 [![UI](https://img.shields.io/badge/UI-Rune_GPU_(Acrylic)-38bdf8)](https://github.com/anomalyco/rune)
 [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11_x64-0078d4?logo=windows)](https://www.microsoft.com/windows)
