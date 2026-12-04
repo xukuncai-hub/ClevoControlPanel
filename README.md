@@ -19,15 +19,8 @@
 
 <table>
   <tr>
-    <td align="center"><b>性能模式 & 实时温度趋势</b><br><img src="docs/preview-performance.png" alt="性能模式" width="420"/></td>
-    <td align="center"><b>散热策略 & 风扇曲线</b><br><img src="docs/preview-cooling.png" alt="散热与风扇" width="420"/></td>
-  </tr>
-  <tr>
-    <td align="center"><b>键盘背光 & 动态灯效</b><br><img src="docs/preview-lighting.png" alt="键盘灯效" width="420"/></td>
-    <td align="center"><b>系统设置 & 主题控制</b><br><img src="docs/preview-settings.png" alt="系统与设置" width="420"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><b>深色曜石模式</b><br><img src="docs/preview-dark.png" alt="深色模式" width="600"/></td>
+    <td align="center"><b>浅色通透 · 液态玻璃（性能与实时遥测）</b><br><img src="docs/preview-light.jpg" alt="浅色通透模式" width="440"/></td>
+    <td align="center"><b>深色曜石 · 系统设置与自定义通透度</b><br><img src="docs/preview-dark.jpg" alt="深色曜石模式" width="440"/></td>
   </tr>
 </table>
 
