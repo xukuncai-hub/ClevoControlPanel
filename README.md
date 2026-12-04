@@ -113,7 +113,7 @@ cargo build --release -p clevo-app
 
 | 项目 | 说明 |
 | :--- | :--- |
-| **当前版本** | `v1.0.0` |
+| **当前版本** | `v2.0.0` |
 | **技术栈** | Rust 2024 · [Rune GPU UI](https://github.com/anomalyco/rune) · DirectX 12 / Windows 11 Acrylic |
 | **作者** | **xukuncai** |
 | **联系邮箱** | `xukuncai0001@gmail.com` |
