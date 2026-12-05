@@ -29,6 +29,7 @@ pub trait HwService: Send + Sync {
     fn set_keyboard_brightness(&self, level: u8);
     fn set_keyboard_power(&self, on: bool);
     fn set_keyboard_sleep_timeout(&self, seconds: i32);
+    fn set_keyboard_sleep_active(&self, sleeping: bool);
     fn get_battery_charge_limit(&self) -> BatteryChargeLimit;
     fn set_battery_charge_limit(
         &self,
@@ -51,15 +52,66 @@ pub trait HwService: Send + Sync {
 }
 
 pub fn create_hw_service() -> Arc<dyn HwService> {
-    let native: Arc<dyn DchuTransport> = Arc::new(NativeBridge);
-    if native.probe() {
-        Arc::new(ClevoHwService::new(native))
-    } else {
-        Arc::new(MockHwService::new())
-    }
+    create_hw_service_with_diag().0
 }
 
-struct NativeBridge;
+pub fn create_hw_service_with_diag() -> (Arc<dyn HwService>, crate::diag::HardwareDiagnostics) {
+    let (system_manufacturer, system_product, baseboard_product, acpi_clv0001_present, acpi_bridge_bound) =
+        crate::diag::collect_system_board_info();
+    let dchu_dll_loaded = DchuNative::global().detected_dll_path().is_some();
+
+    let dchu_probe_ok = DchuNative::global().probe();
+    if dchu_probe_ok {
+        let wmi = crate::wmi_fallback::WmiClevoTransport::try_connect();
+        let wmi_ok = wmi.is_some();
+        let bridge: Arc<dyn DchuTransport> = Arc::new(NativeBridge { wmi });
+        let diag = crate::diag::HardwareDiagnostics {
+            system_manufacturer,
+            system_product,
+            baseboard_product,
+            acpi_clv0001_present,
+            acpi_bridge_bound,
+            dchu_dll_loaded,
+            dchu_probe_ok: true,
+            wmi_clevo_ok: wmi_ok,
+            transport: crate::diag::TransportKind::InsydeDchu,
+        };
+        return (Arc::new(ClevoHwService::new(bridge)), diag);
+    }
+
+    if let Some(wmi) = crate::wmi_fallback::WmiClevoTransport::try_connect() {
+        let wmi_arc: Arc<dyn DchuTransport> = Arc::new(wmi);
+        let diag = crate::diag::HardwareDiagnostics {
+            system_manufacturer,
+            system_product,
+            baseboard_product,
+            acpi_clv0001_present,
+            acpi_bridge_bound,
+            dchu_dll_loaded,
+            dchu_probe_ok: false,
+            wmi_clevo_ok: true,
+            transport: crate::diag::TransportKind::WmiClevoGet,
+        };
+        return (Arc::new(ClevoHwService::new(wmi_arc)), diag);
+    }
+
+    let diag = crate::diag::HardwareDiagnostics {
+        system_manufacturer,
+        system_product,
+        baseboard_product,
+        acpi_clv0001_present,
+        acpi_bridge_bound,
+        dchu_dll_loaded,
+        dchu_probe_ok: false,
+        wmi_clevo_ok: false,
+        transport: crate::diag::TransportKind::Mock,
+    };
+    (Arc::new(MockHwService::new()), diag)
+}
+
+struct NativeBridge {
+    wmi: Option<crate::wmi_fallback::WmiClevoTransport>,
+}
 
 impl DchuTransport for NativeBridge {
     fn probe(&self) -> bool {
@@ -81,7 +133,25 @@ impl DchuTransport for NativeBridge {
         DchuNative::global().try_write_settings(key, data)
     }
     fn try_send_command(&self, command: i32, payload: &[u8]) -> bool {
-        DchuNative::global().try_send_command(command, payload)
+        if DchuNative::global().try_send_command(command, payload) {
+            return true;
+        }
+        self.wmi
+            .as_ref()
+            .is_some_and(|w| w.try_send_command(command, payload))
+    }
+    fn last_error_detail(&self) -> Option<String> {
+        match &self.wmi {
+            Some(w) => {
+                let e = w.last_error();
+                if e.is_empty() {
+                    None
+                } else {
+                    Some(format!("WMI:{e}"))
+                }
+            }
+            None => Some("WMI:未检测到CLEVO_GET".to_string()),
+        }
     }
     fn try_send_command_ex(&self, command: i32, payload: &[u8], out_buf: &mut [u8]) -> bool {
         DchuNative::global().try_send_command_ex(command, payload, out_buf)
@@ -149,16 +219,19 @@ impl ClevoHwService {
             sub_command,
         ];
         if !self.native.try_send_command(constants::CMD_SYS_CONTROL, &buf) {
-            return Err(HwError::new(format!(
-                "Command 121:{sub_command} was rejected by the EC."
-            )));
+            let detail = self
+                .native
+                .last_error_detail()
+                .map(|d| format!(" ({d})"))
+                .unwrap_or_default();
+            return Err(HwError::new(format!("EC 拒绝 121:{sub_command}{detail}")));
         }
         Ok(())
     }
 
     fn write_setting(&self, key: i32, value: u8) -> Result<(), HwError> {
         if !self.native.try_write_settings(key, &[value]) {
-            return Err(HwError::new(format!("Failed to persist AppSetting {key}.")));
+            return Err(HwError::new(format!("保存设置 {key} 失败")));
         }
         Ok(())
     }
@@ -370,6 +443,10 @@ impl HwService for ClevoHwService {
 
     fn set_keyboard_sleep_timeout(&self, seconds: i32) {
         self.rgb.set_sleep_timeout(seconds);
+    }
+
+    fn set_keyboard_sleep_active(&self, sleeping: bool) {
+        self.rgb.set_sleep_active(sleeping);
     }
 
     fn get_battery_charge_limit(&self) -> BatteryChargeLimit {
@@ -719,6 +796,8 @@ impl HwService for MockHwService {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.kb.sleep_timeout_seconds = if seconds <= 0 { 0 } else { seconds.max(5) };
     }
+
+    fn set_keyboard_sleep_active(&self, _sleeping: bool) {}
 
     fn get_battery_charge_limit(&self) -> BatteryChargeLimit {
         self.state

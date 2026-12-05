@@ -11,8 +11,8 @@ use crate::widgets::{arc_gauge, fan_offset_curve, keyboard_preview, temp_trend_c
 use clevo_core::{FanMode, GpuMuxMode, PowerMode, RgbColor, RgbEffectMode};
 use rune::tok::motion;
 use rune::{
-    Align, Color, ColorScheme, Curve, Cx, Drag, Easing, El, Phase, Spring, Transition, col, el,
-    row, text,
+    Align, Color, ColorScheme, Curve, Cx, Drag, Easing, El, Phase, ScrollSpec, Spring, Transition,
+    col, el, row, text,
 };
 
 pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -28,10 +28,12 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Tab::Settings => "tab-settings",
     };
 
-    let main_content = el()
+    let main_content = col()
         .key(tab_key)
         .w_full()
         .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
         .motion_snaps()
         .transition(Transition::opacity())
         .transition_motion(
@@ -67,36 +69,7 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .min_h(0.0)
                         .padding(18.0)
                         .gap(12.0)
-                        .child({
-                            let mut inner = col().w_full().grow(1.0).gap(10.0).child(main_content);
-                            if let Some(msg) = &s.status_message {
-                                inner = inner.child(el().grow(1.0)).child(
-                                    row()
-                                        .key("status-toast")
-                                        .w_full()
-                                        .padding(9.0)
-                                        .radius(11.0)
-                                        .backdrop_blur(12.0)
-                                        .gradient(t.glass_top, t.accent_soft)
-                                        .border(1.0, t.accent.alpha(0.38))
-                                        .shadow(0.0, 6.0, t.accent.alpha(0.16))
-                                        .transition(
-                                            Transition::offset(0.0, 8.0)
-                                                .combined(Transition::opacity()),
-                                        )
-                                        .transition_motion(
-                                            Spring::smooth(0.28, 0.0),
-                                            Curve::tween(0.14, Easing::EASE_OUT),
-                                        )
-                                        .child(
-                                            text(msg.clone())
-                                                .font(FONT_CAPTION)
-                                                .color(t.accent),
-                                        ),
-                                );
-                            }
-                            inner
-                        }),
+                        .child(main_content),
                 )
                 .child(telemetry_rail(s, t)),
         )
@@ -108,7 +81,7 @@ fn top_navbar(s: &AppState, t: AppTheme) -> El {
     } else {
         t.warning
     };
-    let badge_label = if s.is_live_hardware { "EC" } else { "模拟" };
+    let badge_label = s.diagnostics.transport.badge_label();
 
     const TAB_W: f32 = 66.0;
     const TAB_GAP: f32 = 4.0;
@@ -643,43 +616,262 @@ fn lighting_view(s: &AppState, t: AppTheme) -> El {
             ));
         }
 
-        let colors = [
-            ("color-blue", RgbColor::BLUE),
-            ("color-cyan", RgbColor::CYAN),
-            ("color-green", RgbColor::GREEN),
-            ("color-amber", RgbColor::AMBER),
-            ("color-red", RgbColor::RED),
-            ("color-purple", RgbColor::PURPLE),
-            ("color-white", RgbColor::WHITE),
+        let preset_rows: [[(&str, RgbColor); 8]; 2] = [
+            [
+                ("color-red", RgbColor::new(255, 24, 24)),
+                ("color-coral", RgbColor::new(255, 72, 48)),
+                ("color-orange", RgbColor::new(255, 128, 0)),
+                ("color-amber", RgbColor::AMBER),
+                ("color-yellow", RgbColor::new(255, 235, 30)),
+                ("color-lime", RgbColor::new(140, 255, 40)),
+                ("color-green", RgbColor::GREEN),
+                ("color-mint", RgbColor::new(0, 255, 175)),
+            ],
+            [
+                ("color-cyan", RgbColor::CYAN),
+                ("color-sky", RgbColor::new(40, 160, 255)),
+                ("color-blue", RgbColor::BLUE),
+                ("color-indigo", RgbColor::new(96, 56, 255)),
+                ("color-purple", RgbColor::PURPLE),
+                ("color-magenta", RgbColor::new(255, 48, 192)),
+                ("color-pink", RgbColor::new(255, 110, 170)),
+                ("color-white", RgbColor::WHITE),
+            ],
         ];
-        let mut color_row = row().gap(7.0);
-        for (key, c) in colors {
-            let selected = s.kb.left_color == c;
-            let swatch = Color {
-                r: f32::from(c.r) / 255.0,
-                g: f32::from(c.g) / 255.0,
-                b: f32::from(c.b) / 255.0,
-                a: 1.0,
-            };
-            color_row = color_row.child(
-                el().key(key)
-                    .role("button")
-                    .label(key)
-                    .focusable(true)
-                    .size(
-                        if selected { 24.0 } else { 20.0 },
-                        if selected { 24.0 } else { 20.0 },
-                    )
-                    .radius(12.0)
-                    .fill(swatch)
-                    .border(
-                        if selected { 2.5 } else { 1.0 },
-                        if selected { t.text } else { t.border },
-                    )
-                    .motion(motion::SNAPPY)
-                    .on_press(move |st: &mut AppState| st.set_kb_color(c)),
-            );
+        let mut color_grid = col().gap(7.0);
+        for row_items in preset_rows {
+            let mut color_row = row().gap(8.0).align_y(Align::Center);
+            for (key, c) in row_items {
+                let selected = s.kb.left_color == c;
+                let swatch = Color {
+                    r: f32::from(c.r) / 255.0,
+                    g: f32::from(c.g) / 255.0,
+                    b: f32::from(c.b) / 255.0,
+                    a: 1.0,
+                };
+                color_row = color_row.child(
+                    el().key(key)
+                        .role("button")
+                        .label(key)
+                        .focusable(true)
+                        .size(
+                            if selected { 24.0 } else { 20.0 },
+                            if selected { 24.0 } else { 20.0 },
+                        )
+                        .radius(12.0)
+                        .fill(swatch)
+                        .border(
+                            if selected { 2.5 } else { 1.0 },
+                            if selected { t.text } else { t.border },
+                        )
+                        .motion(motion::SNAPPY)
+                        .on_press(move |st: &mut AppState| st.set_kb_color(c)),
+                );
+            }
+            color_grid = color_grid.child(color_row);
         }
+
+        let cur = s.kb.left_color;
+        let cur_hex = format!("#{:02X}{:02X}{:02X}", cur.r, cur.g, cur.b);
+        let cur_swatch = Color {
+            r: f32::from(cur.r) / 255.0,
+            g: f32::from(cur.g) / 255.0,
+            b: f32::from(cur.b) / 255.0,
+            a: 1.0,
+        };
+
+        let make_rgb_slider = |key: &'static str,
+                               ch_label: &'static str,
+                               val: u8,
+                               tint: Color,
+                               channel: u8| {
+            const SLIDER_W: f32 = 160.0;
+            const KNOB_SZ: f32 = 14.0;
+            let ratio = (f32::from(val) / 255.0).clamp(0.0, 1.0);
+            let knob_x = ratio * (SLIDER_W - KNOB_SZ);
+            row()
+                .w_full()
+                .gap(8.0)
+                .align_y(Align::Center)
+                .child(
+                    text(ch_label)
+                        .font(FONT_MONO_VAL)
+                        .color(tint),
+                )
+                .child(
+                    el().key(key)
+                        .size(SLIDER_W, 18.0)
+                        .on_drag(move |st: &mut AppState, d: &mut Drag, _tx| {
+                            let span = (d.w - KNOB_SZ).max(1.0);
+                            let apply = |st: &mut AppState, ratio: f32| {
+                                let v = (ratio.clamp(0.0, 1.0) * 255.0).round() as u8;
+                                let mut next = st.kb.left_color;
+                                match channel {
+                                    0 => next.r = v,
+                                    1 => next.g = v,
+                                    _ => next.b = v,
+                                }
+                                st.set_kb_color(next);
+                            };
+                            match d.phase {
+                                Phase::Down => {
+                                    let cur_c = st.kb.left_color;
+                                    let cur_v = match channel {
+                                        0 => cur_c.r,
+                                        1 => cur_c.g,
+                                        _ => cur_c.b,
+                                    };
+                                    d.data = f32::from(cur_v) / 255.0;
+                                }
+                                Phase::Move => {
+                                    apply(st, d.data + d.dx / span);
+                                }
+                                Phase::Up => {
+                                    if d.cancelled() {
+                                        apply(st, d.data);
+                                    } else {
+                                        apply(st, d.data + d.dx / span);
+                                    }
+                                }
+                            }
+                        })
+                        .child(
+                            el().absolute(0.0, 6.0)
+                                .size(SLIDER_W, 6.0)
+                                .radius(3.0)
+                                .fill(t.surface_alt)
+                                .border(1.0, t.border),
+                        )
+                        .child(
+                            el().absolute(0.0, 6.0)
+                                .size((knob_x + KNOB_SZ * 0.5).max(6.0), 6.0)
+                                .radius(3.0)
+                                .fill(tint),
+                        )
+                        .child(
+                            el().absolute(knob_x, 2.0)
+                                .size(KNOB_SZ, KNOB_SZ)
+                                .radius(KNOB_SZ * 0.5)
+                                .fill(Color::WHITE)
+                                .border(1.5, tint),
+                        ),
+                )
+                .child(
+                    el().w(28.0)
+                        .child(text(format!("{val}")).font(FONT_MONO_VAL).color(t.text_muted)),
+                )
+        };
+
+        let make_step_btn = |key: &'static str, sym: &'static str, delta: i8| {
+            el().key(key)
+                .role("button")
+                .label(sym)
+                .focusable(true)
+                .size(26.0, 26.0)
+                .radius(7.0)
+                .center()
+                .hover(t.hover_tint)
+                .motion(motion::SNAPPY)
+                .on_press(move |st: &mut AppState| st.step_kb_speed(delta))
+                .child(text(sym).font(FONT_CARD_TITLE).color(t.text_muted))
+        };
+
+        let speed_stepper = col()
+            .gap(3.0)
+            .center()
+            .child(text("速率").font(FONT_CAPTION).color(t.text_muted))
+            .child(
+                row()
+                    .h(28.0)
+                    .padding(1.0)
+                    .radius(9.0)
+                    .fill(t.surface_alt)
+                    .border(1.0, t.border)
+                    .align_y(Align::Center)
+                    .child(make_step_btn("fx-speed-dec", "-", -1))
+                    .child(el().size(1.0, 14.0).fill(t.border))
+                    .child(
+                        el().w(26.0)
+                            .h(26.0)
+                            .center()
+                            .child(text(format!("{}", s.kb.speed)).font(FONT_MONO_VAL).color(t.text)),
+                    )
+                    .child(el().size(1.0, 14.0).fill(t.border))
+                    .child(make_step_btn("fx-speed-inc", "+", 1)),
+            );
+
+        let color_card = glass_card(t)
+            .padding(14.0)
+            .gap(10.0)
+            .child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .align_y(Align::Center)
+                    .child(
+                        el().size(34.0, 34.0)
+                            .radius(10.0)
+                            .fill(t.accent_soft)
+                            .border(1.0, t.accent.alpha(0.35))
+                            .center()
+                            .child(icon_palette(t.accent, 16.0)),
+                    )
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(1.0)
+                            .child(text("色彩与速率").font(FONT_CARD_TITLE).color(t.text))
+                            .child(text("16 色预设 + 自定义 RGB").font(FONT_CAPTION).color(t.text_muted)),
+                    )
+                    .child(color_grid)
+                    .child(speed_stepper),
+            )
+            .child(el().w_full().h(1.0).fill(t.border))
+            .child(
+                row()
+                    .w_full()
+                    .gap(14.0)
+                    .align_y(Align::Center)
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .align_y(Align::Center)
+                            .child(
+                                el().size(22.0, 22.0)
+                                    .radius(6.0)
+                                    .fill(cur_swatch)
+                                    .border(1.0, t.border),
+                            )
+                            .child(text(cur_hex).font(FONT_MONO_VAL).color(t.text)),
+                    )
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .gap(4.0)
+                            .child(make_rgb_slider(
+                                "kb-rgb-r",
+                                "R",
+                                cur.r,
+                                Color { r: 0.94, g: 0.30, b: 0.30, a: 1.0 },
+                                0,
+                            ))
+                            .child(make_rgb_slider(
+                                "kb-rgb-g",
+                                "G",
+                                cur.g,
+                                Color { r: 0.18, g: 0.80, b: 0.44, a: 1.0 },
+                                1,
+                            ))
+                            .child(make_rgb_slider(
+                                "kb-rgb-b",
+                                "B",
+                                cur.b,
+                                Color { r: 0.24, g: 0.56, b: 0.96, a: 1.0 },
+                                2,
+                            )),
+                    ),
+            );
 
         content = content
             .child(icon_setting_card(
@@ -690,38 +882,7 @@ fn lighting_view(s: &AppState, t: AppTheme) -> El {
                 effects,
                 t,
             ))
-            .child(icon_setting_card(
-                icon_palette(t.accent, 16.0),
-                true,
-                "色彩与速率",
-                "预设色板",
-                row()
-                    .gap(8.0)
-                    .align_y(Align::Center)
-                    .child(color_row)
-                    .child(
-                        row()
-                            .gap(2.0)
-                            .padding(2.0)
-                            .radius(10.0)
-                            .fill(t.surface_alt)
-                            .border(1.0, t.border)
-                            .align_y(Align::Center)
-                            .child(pill_button("fx-speed-dec", "-", false, t, |st| {
-                                st.step_kb_speed(-1)
-                            }))
-                            .child(
-                                el().w(24.0)
-                                    .h(24.0)
-                                    .center()
-                                    .child(text(format!("{}", s.kb.speed)).font(FONT_MONO_VAL).color(t.text)),
-                            )
-                            .child(pill_button("fx-speed-inc", "+", false, t, |st| {
-                                st.step_kb_speed(1)
-                            })),
-                    ),
-                t,
-            ));
+            .child(color_card);
     }
 
     let mut sleep_row = row().gap(6.0);
@@ -1080,13 +1241,38 @@ fn devices_view(s: &AppState, t: AppTheme) -> El {
         .child(
             row()
                 .w_full()
+                .gap(10.0)
                 .align_y(Align::Center)
                 .child(text("硬件能力矩阵").font(FONT_CARD_TITLE).color(t.text))
                 .child(el().grow(1.0))
                 .child(
-                    text(format!("KB 0x{:02X}", s.capabilities.keyboard_type))
-                        .font(FONT_MONO_VAL)
-                        .color(t.text_muted),
+                    row()
+                        .gap(6.0)
+                        .align_y(Align::Center)
+                        .child(
+                            row()
+                                .padding(4.0)
+                                .radius(6.0)
+                                .fill(t.surface_alt)
+                                .border(1.0, t.border)
+                                .child(
+                                    text(s.diagnostics.machine_label())
+                                        .font(FONT_CAPTION)
+                                        .color(t.text_muted),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .padding(4.0)
+                                .radius(6.0)
+                                .fill(t.surface_alt)
+                                .border(1.0, t.border)
+                                .child(
+                                    text(format!("KB 0x{:02X}", s.capabilities.keyboard_type))
+                                        .font(FONT_MONO_VAL)
+                                        .color(t.text_muted),
+                                ),
+                        ),
                 ),
         )
         .child(
@@ -1145,6 +1331,40 @@ fn devices_view(s: &AppState, t: AppTheme) -> El {
                     s.capabilities.supports_fan_offset,
                     t,
                 )),
+        )
+        .child(
+            row()
+                .w_full()
+                .padding(7.0)
+                .gap(8.0)
+                .radius(9.0)
+                .fill(t.surface_alt)
+                .border(1.0, t.border)
+                .align_y(Align::Center)
+                .child(el().size(6.0, 6.0).radius(3.0).fill(if s.is_live_hardware {
+                    t.success
+                } else {
+                    t.warning
+                }))
+                .child(
+                    text(s.diagnostics.summary())
+                        .font(FONT_CAPTION)
+                        .color(if s.is_live_hardware {
+                            t.text_muted
+                        } else {
+                            t.warning
+                        }),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    text(s.diagnostics.transport.badge_label())
+                        .font(FONT_MONO_VAL)
+                        .color(if s.is_live_hardware {
+                            t.accent
+                        } else {
+                            t.warning
+                        }),
+                ),
         );
 
     col()
@@ -1783,6 +2003,32 @@ fn telemetry_rail(s: &AppState, t: AppTheme) -> El {
             t,
         ))
         .child(el().grow(1.0))
+        .children(s.status_message.as_ref().map(|msg| {
+            row()
+                .key("status-toast")
+                .w_full()
+                .min_w(0.0)
+                .padding(9.0)
+                .radius(11.0)
+                .backdrop_blur(12.0)
+                .gradient(t.glass_top, t.accent_soft)
+                .border(1.0, t.accent.alpha(0.38))
+                .shadow(0.0, 6.0, t.accent.alpha(0.16))
+                .transition(
+                    Transition::offset(0.0, 8.0)
+                        .combined(Transition::opacity()),
+                )
+                .transition_motion(
+                    Spring::smooth(0.28, 0.0),
+                    Curve::tween(0.14, Easing::EASE_OUT),
+                )
+                .child(
+                    text(msg.clone())
+                        .wrap()
+                        .font(FONT_CAPTION)
+                        .color(t.accent),
+                )
+        }))
         .child(
             row()
                 .w_full()

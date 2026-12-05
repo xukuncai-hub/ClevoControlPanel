@@ -135,6 +135,15 @@ fn capability_probe_handles_white_and_rgb_keyboards() {
     let caps_white = detect_capabilities(&fake);
     assert!(caps_white.has_keyboard_backlight);
     assert!(!caps_white.supports_rgb_keyboard);
+
+    fake.wmi_buffers
+        .lock()
+        .unwrap()
+        .get_mut(&constants::CMD_HW_CAPABILITIES)
+        .unwrap()[15] = 6; // RGB15Color
+    let caps_15 = detect_capabilities(&fake);
+    assert!(caps_15.has_keyboard_backlight);
+    assert!(caps_15.supports_rgb_keyboard);
 }
 
 #[test]
@@ -187,6 +196,40 @@ fn keyboard_rgb_sends_scaled_blue_packets() {
     assert_eq!(kb_cmds[0], &vec![150, 100, 200, 0xF0]);
     assert_eq!(kb_cmds[1], &vec![150, 100, 200, 0xF1]);
     assert_eq!(kb_cmds[2], &vec![150, 100, 200, 0xF2]);
+}
+
+#[test]
+fn keyboard_sleep_timeout_packets_match_cc30_layout() {
+    let fake = Arc::new(FakeDchu::new());
+    let hw = ClevoHwService::new(fake.clone());
+
+    hw.set_keyboard_sleep_timeout(30);
+    hw.set_keyboard_sleep_timeout(0);
+
+    let cmds = fake.commands.lock().unwrap();
+    let sleep_cmds: Vec<&Vec<u8>> = cmds
+        .iter()
+        .filter(|(c, p)| *c == constants::CMD_SYS_CONTROL && p.get(3) == Some(&constants::SUB_SLEEP_TIMER))
+        .map(|(_, p)| p)
+        .collect();
+    assert_eq!(sleep_cmds.len(), 2);
+    assert_eq!(sleep_cmds[0], &vec![0xFF, 30, 0, constants::SUB_SLEEP_TIMER]);
+    assert_eq!(sleep_cmds[1], &vec![0, 0, 0, constants::SUB_SLEEP_TIMER]);
+    drop(cmds);
+
+    hw.set_keyboard_sleep_active(true);
+    assert!(hw.get_keyboard_state().is_powered);
+    {
+        let cmds = fake.commands.lock().unwrap();
+        let off_pkts: Vec<&Vec<u8>> = cmds
+            .iter()
+            .filter(|(c, _)| *c == constants::CMD_KB_LED)
+            .map(|(_, p)| p)
+            .collect();
+        assert_eq!(off_pkts, vec![&vec![0, 0, 0, 0xF4], &vec![7, 0, 0, 0xE0]]);
+    }
+    hw.set_keyboard_sleep_active(false);
+    assert!(hw.get_keyboard_state().is_powered);
 }
 
 #[test]

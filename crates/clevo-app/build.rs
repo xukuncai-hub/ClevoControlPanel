@@ -96,12 +96,7 @@ fn main() {
     }
 
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let app_dir = Path::new(&manifest_dir)
-        .join("..")
-        .join("..")
-        .join("src")
-        .join("ClevoControlPanel.App");
-    let manifest = app_dir.join("app.manifest");
+    let manifest = Path::new(&manifest_dir).join("app.manifest");
     if manifest.exists() {
         println!("cargo:rerun-if-changed={}", manifest.display());
     }
@@ -111,9 +106,12 @@ fn main() {
     let ico_bytes = build_multi_ico(&[16, 32, 48, 64]);
     let has_ico = fs::write(&ico_path, ico_bytes).is_ok();
 
+    let profile = env::var("PROFILE").unwrap_or_default();
+    let embed_manifest = manifest.exists() && profile == "release";
+
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_env == "msvc" {
-        if manifest.exists() {
+        if embed_manifest {
             println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
             println!(
                 "cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}",
@@ -129,7 +127,7 @@ fn main() {
             let p = ico_path.display().to_string().replace('\\', "/");
             rc_content.push_str(&format!("1 ICON \"{p}\"\n"));
         }
-        if manifest.exists() {
+        if embed_manifest {
             let p = manifest.display().to_string().replace('\\', "/");
             rc_content.push_str(&format!("1 24 \"{p}\"\n"));
         }

@@ -22,6 +22,9 @@ pub trait DchuTransport: Send + Sync {
     fn try_send_command_ex(&self, _command: i32, _payload: &[u8], _out_buf: &mut [u8]) -> bool {
         false
     }
+    fn last_error_detail(&self) -> Option<String> {
+        None
+    }
 }
 
 struct LoadedDchu {
@@ -79,6 +82,34 @@ impl LoadedDchu {
 
 fn candidate_dll_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
+    // 1. Prefer OEM / driver-installed InsydeDCHU.dll so it matches the host AcpiBridge driver.
+    paths.push(PathBuf::from(r"C:\Windows\System32\InsydeDCHU.dll"));
+    if let Ok(entries) = std::fs::read_dir(r"C:\Windows\System32\DriverStore\FileRepository") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.contains("dchu")
+                || name.contains("clevo")
+                || name.contains("insyde")
+                || name.contains("acpibridge")
+            {
+                let candidate = entry.path().join("InsydeDCHU.dll");
+                if candidate.exists() {
+                    paths.push(candidate);
+                }
+            }
+        }
+    }
+    paths.push(PathBuf::from(
+        r"C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll",
+    ));
+    paths.push(PathBuf::from(
+        r"C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
+    ));
+    paths.push(PathBuf::from(
+        r"C:\Program Files\ControlCenter\InsydeDCHU.dll",
+    ));
+
+    // 2. Fall back to bundled DLL beside the executable or workspace.
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -95,12 +126,6 @@ fn candidate_dll_paths() -> Vec<PathBuf> {
         paths.push(cwd.join("InsydeDCHU.dll"));
         paths.push(cwd.join("dist").join("InsydeDCHU.dll"));
     }
-    paths.push(PathBuf::from(
-        r"C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll",
-    ));
-    paths.push(PathBuf::from(
-        r"C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
-    ));
     paths
 }
 
@@ -122,6 +147,17 @@ impl DchuNative {
 
     fn loaded(&self) -> Option<&LoadedDchu> {
         self.lib.get_or_init(LoadedDchu::try_load).as_ref()
+    }
+
+    pub fn detected_dll_path(&self) -> Option<String> {
+        if self.loaded().is_none() {
+            return None;
+        }
+        candidate_dll_paths()
+            .into_iter()
+            .find(|p| p.exists())
+            .map(|p| p.display().to_string())
+            .or_else(|| Some("InsydeDCHU.dll".to_string()))
     }
 }
 

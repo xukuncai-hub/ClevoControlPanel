@@ -310,6 +310,11 @@ pub fn trim_working_set() {
     win_ipc::trim_working_set();
 }
 
+pub fn stop_hotkey_daemon() {
+    #[cfg(windows)]
+    win_ipc::stop_daemon();
+}
+
 pub fn run_hotkey_daemon() {
     #[cfg(windows)]
     win_ipc::run_daemon();
@@ -357,6 +362,7 @@ mod win_ipc {
     pub const RESUME_EVENT: &str = "Local\\ClevoControlPanelResumeEvent";
     const REG_OK_EVENT: &str = "Local\\ClevoControlPanelRegOkEvent";
     const REG_FAIL_EVENT: &str = "Local\\ClevoControlPanelRegFailEvent";
+    const QUIT_EVENT: &str = "Local\\ClevoControlPanelQuitEvent";
 
     const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
     const HOTKEY_ID: i32 = 1;
@@ -574,6 +580,10 @@ mod win_ipc {
         });
     }
 
+    pub fn stop_daemon() {
+        signal_event(QUIT_EVENT);
+    }
+
     pub fn run_daemon() {
         trim_working_set();
         let dm = to_wide(DAEMON_MUTEX);
@@ -594,11 +604,12 @@ mod win_ipc {
         let resume_ev = create_auto_event(RESUME_EVENT);
         let reg_ok_ev = create_auto_event(REG_OK_EVENT);
         let reg_fail_ev = create_auto_event(REG_FAIL_EVENT);
+        let quit_ev = create_auto_event(QUIT_EVENT);
 
         apply_daemon_register(reg_ok_ev, reg_fail_ev);
         spawn_acpi_bridge_fn_listener(wake_ev);
 
-        let handles = [rebind_ev, pause_ev, resume_ev];
+        let handles = [rebind_ev, pause_ev, resume_ev, quit_ev];
         let mut msg: MSG = unsafe { std::mem::zeroed() };
 
         loop {
@@ -632,6 +643,11 @@ mod win_ipc {
             } else if wait == WAIT_OBJECT_0 + 2 {
                 apply_daemon_register(reg_ok_ev, reg_fail_ev);
         spawn_acpi_bridge_fn_listener(wake_ev);
+            } else if wait == WAIT_OBJECT_0 + 3 {
+                unsafe {
+                    let _ = UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
+                }
+                break;
             }
         }
     }

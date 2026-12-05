@@ -140,11 +140,13 @@ fn main() {
             };
             hotkey::spawn_global_hotkey_listener(hotkey_ctrl, bg_handle.clone());
 
+            spawn_keyboard_idle_hook();
             let cpu_sampler = CpuLoadSampler::new();
             let start = Instant::now();
             let mut tick_count: u64 = 0;
             let mut hot_streak: u8 = 0;
             let mut cool_streak: u8 = 0;
+            let mut kb_auto_slept = false;
 
             loop {
                 std::thread::sleep(Duration::from_millis(100));
@@ -152,22 +154,55 @@ fn main() {
                 let elapsed = start.elapsed().as_secs_f64();
 
                 // Read shared control flags quickly
-                let (emergency_on, mut emergency_active, kb_on, kb_mode, kb_speed, kb_color) = {
+                let (
+                    emergency_on,
+                    mut emergency_active,
+                    kb_on,
+                    kb_sleep_timeout,
+                    kb_mode,
+                    kb_speed,
+                    kb_color,
+                ) = {
                     let g = bg.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         g.emergency_cooling_enabled,
                         g.emergency_active,
                         g.kb_powered,
+                        g.kb_sleep_timeout_seconds,
                         g.kb_mode,
                         g.kb_speed,
                         g.kb_color,
                     )
                 };
 
+                // Software keyboard-only idle-sleep fallback (ignores mouse; handles ECs/drivers that ignore Cmd 121:24)
+                if tick_count.is_multiple_of(2) {
+                    if !kb_on || kb_sleep_timeout <= 0 {
+                        if kb_auto_slept {
+                            if kb_on {
+                                hw.set_keyboard_sleep_active(false);
+                            }
+                            kb_auto_slept = false;
+                        }
+                    } else {
+                        let idle_ms = keyboard_idle_ms();
+                        let threshold_ms = (kb_sleep_timeout as u32).saturating_mul(1000);
+                        if idle_ms >= threshold_ms {
+                            if !kb_auto_slept {
+                                hw.set_keyboard_sleep_active(true);
+                                kb_auto_slept = true;
+                            }
+                        } else if kb_auto_slept {
+                            hw.set_keyboard_sleep_active(false);
+                            kb_auto_slept = false;
+                        }
+                    }
+                }
+
                 let visible = bg_handle.is_visible();
 
                 // 10 FPS software RGB engine off-thread (only push UI preview when visible)
-                if kb_on && kb_mode != RgbEffectMode::Static {
+                if kb_on && !kb_auto_slept && kb_mode != RgbEffectMode::Static {
                     let c = compute_rgb_frame(kb_mode, kb_speed, kb_color, elapsed);
                     hw.set_keyboard_live_colors(c, c, c);
                     if visible {
@@ -263,7 +298,116 @@ fn main() {
     }
 
     app.run();
+    hotkey::stop_hotkey_daemon();
 }
+
+#[cfg(windows)]
+static LAST_KB_TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+pub fn touch_keyboard_activity() {
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    LAST_KB_TICK.store(unsafe { GetTickCount() }, Ordering::Relaxed);
+}
+
+#[cfg(not(windows))]
+pub fn touch_keyboard_activity() {}
+
+#[cfg(windows)]
+fn keyboard_idle_ms() -> u32 {
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    let last = LAST_KB_TICK.load(Ordering::Relaxed);
+    unsafe { GetTickCount() }.wrapping_sub(last)
+}
+
+#[cfg(not(windows))]
+fn keyboard_idle_ms() -> u32 {
+    0
+}
+
+#[cfg(windows)]
+fn spawn_keyboard_idle_hook() {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+        RegisterClassExW, TranslateMessage, WM_INPUT, WNDCLASSEXW,
+    };
+
+    unsafe extern "system" fn raw_input_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_INPUT {
+            touch_keyboard_activity();
+            return 0;
+        }
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    touch_keyboard_activity();
+    std::thread::spawn(|| unsafe {
+        let hinstance = GetModuleHandleW(std::ptr::null());
+        let class_name: Vec<u16> = "ClevoKbRawInput\0".encode_utf16().collect();
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(raw_input_wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinstance,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+            hIconSm: std::ptr::null_mut(),
+        };
+        if RegisterClassExW(&wc) == 0 {
+            return;
+        }
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            std::ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            std::ptr::null_mut(),
+            hinstance,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            return;
+        }
+        // Subscribe to HID Generic Desktop (0x01) Keyboard (0x06) hardware input only.
+        let rid = RAWINPUTDEVICE {
+            usUsagePage: 0x01,
+            usUsage: 0x06,
+            dwFlags: RIDEV_INPUTSINK,
+            hwndTarget: hwnd,
+        };
+        if RegisterRawInputDevices(&rid, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) == 0 {
+            return;
+        }
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, hwnd, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn spawn_keyboard_idle_hook() {}
 
 #[cfg(test)]
 mod tests {
@@ -324,5 +468,30 @@ mod tests {
         rt.pointer_up(mx, my);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.gpu_mux.current, Some(clevo_core::GpuMuxMode::MsHybrid));
+    }
+
+    #[test]
+    fn lighting_tab_scrolls_vertically_when_overflowing() {
+        let env = Env::new(false, 1.0);
+        let mut rt = Runtime::new(AppState::new(false), root_view, (880.0, 620.0), env);
+        rt.frame(0.0);
+
+        let (lx, ly) = rt.find("nav-lighting").expect("lighting nav");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+
+        let (_, before_y) = rt.find("kb-sleep-30").expect("kb-sleep-30");
+        rt.fling(260.0, 300.0, -1800.0);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        let (_, after_y) = rt.find("kb-sleep-30").expect("kb-sleep-30 after scroll");
+        assert!(
+            after_y < before_y - 5.0,
+            "expected lighting tab to scroll up: before_y={before_y}, after_y={after_y}"
+        );
     }
 }

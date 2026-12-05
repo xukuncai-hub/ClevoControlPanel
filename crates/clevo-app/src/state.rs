@@ -2,10 +2,10 @@ use crate::hotkey::{AppConfig, HotkeyBinding, HotkeyController, load_config, sav
 use crate::tray::build_tray_menu;
 use clevo_core::{autostart, oem_service};
 use clevo_core::{
-    BatteryChargeLimit, FanMode, GpuMuxMode, GpuMuxState, HardwareCapabilities, HwService,
-    KeyboardHwSettings, KeyboardLightingState, KeyboardZone, MockHwService, PowerMode, RgbColor,
-    RgbEffectMode, TelemetryData, create_hw_service, query_system_metrics,
-    query_system_power_state,
+    BatteryChargeLimit, FanMode, GpuMuxMode, GpuMuxState, HardwareCapabilities,
+    HardwareDiagnostics, HwService, KeyboardHwSettings, KeyboardLightingState, KeyboardZone,
+    MockHwService, PowerMode, RgbColor, RgbEffectMode, TelemetryData, create_hw_service_with_diag,
+    query_system_metrics, query_system_power_state,
 };
 use rune::Tray;
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,7 @@ pub struct BgShared {
     pub emergency_cooling_enabled: bool,
     pub emergency_active: bool,
     pub kb_powered: bool,
+    pub kb_sleep_timeout_seconds: i32,
     pub kb_mode: RgbEffectMode,
     pub kb_speed: u8,
     pub kb_color: RgbColor,
@@ -82,6 +83,7 @@ pub struct AppState {
     pub recording_hotkey: bool,
     pub hotkey_registered: bool,
     pub capabilities: HardwareCapabilities,
+    pub diagnostics: HardwareDiagnostics,
     pub is_live_hardware: bool,
 
     pub tab: Tab,
@@ -132,10 +134,10 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(live_probe: bool) -> Self {
-        let hw: Arc<dyn HwService> = if live_probe {
-            create_hw_service()
+        let (hw, diagnostics): (Arc<dyn HwService>, HardwareDiagnostics) = if live_probe {
+            create_hw_service_with_diag()
         } else {
-            Arc::new(MockHwService::new())
+            (Arc::new(MockHwService::new()), HardwareDiagnostics::default())
         };
         let capabilities = hw.capabilities();
         let is_live_hardware = hw.is_live_hardware();
@@ -165,6 +167,7 @@ impl AppState {
             emergency_cooling_enabled: true,
             emergency_active: false,
             kb_powered: kb.is_powered,
+            kb_sleep_timeout_seconds: kb.sleep_timeout_seconds,
             kb_mode: kb.mode,
             kb_speed: kb.speed,
             kb_color: kb.left_color,
@@ -191,6 +194,7 @@ impl AppState {
             recording_hotkey: false,
             hotkey_registered: true,
             capabilities,
+            diagnostics,
             is_live_hardware,
             tab: Tab::Performance,
             nav_drag_x: None,
@@ -368,6 +372,9 @@ impl AppState {
     }
 
     pub fn set_kb_power(&mut self, on: bool) {
+        if on {
+            crate::touch_keyboard_activity();
+        }
         self.hw.set_keyboard_power(on);
         self.kb = self.hw.get_keyboard_state();
         if let Ok(mut bg) = self.bg.lock() {
@@ -385,6 +392,9 @@ impl AppState {
     }
 
     pub fn set_kb_brightness(&mut self, level: u8) {
+        if level > 0 {
+            crate::touch_keyboard_activity();
+        }
         self.hw.set_keyboard_brightness(level);
         self.kb = self.hw.get_keyboard_state();
         if let Ok(mut bg) = self.bg.lock() {
@@ -393,6 +403,7 @@ impl AppState {
     }
 
     pub fn set_kb_color(&mut self, color: RgbColor) {
+        crate::touch_keyboard_activity();
         self.hw.set_keyboard_color(color, KeyboardZone::All);
         self.kb = self.hw.get_keyboard_state();
         if let Ok(mut bg) = self.bg.lock() {
@@ -404,6 +415,7 @@ impl AppState {
     }
 
     pub fn set_kb_effect(&mut self, mode: RgbEffectMode) {
+        crate::touch_keyboard_activity();
         self.hw.set_keyboard_effect(mode, self.kb.speed);
         self.kb = self.hw.get_keyboard_state();
         if let Ok(mut bg) = self.bg.lock() {
@@ -499,8 +511,12 @@ impl AppState {
     }
 
     pub fn set_kb_sleep_timeout(&mut self, seconds: i32) {
+        crate::touch_keyboard_activity();
         self.hw.set_keyboard_sleep_timeout(seconds);
         self.kb = self.hw.get_keyboard_state();
+        if let Ok(mut bg) = self.bg.lock() {
+            bg.kb_sleep_timeout_seconds = self.kb.sleep_timeout_seconds;
+        }
         self.set_status_toast(if seconds <= 0 {
             "键盘背光已设为常亮不休眠".to_string()
         } else {

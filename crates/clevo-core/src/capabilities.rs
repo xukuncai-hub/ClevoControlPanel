@@ -20,7 +20,8 @@ pub fn detect_capabilities(native: &dyn DchuTransport) -> HardwareCapabilities {
     }
 
     let has_keyboard_backlight = keyboard_type != 0;
-    let supports_rgb_keyboard = !matches!(keyboard_type, 0 | 1 | 6 | 22);
+    // 0 = NoLed, 1 = White-only; 6 (RGB15Color) and 22 (RGB15ColorCustom) also use SetAllColor RGB packets.
+    let supports_rgb_keyboard = !matches!(keyboard_type, 0 | 1);
     let supports_per_key_rgb = matches!(keyboard_type, 3 | 19 | 35 | 51 | 243);
 
     HardwareCapabilities {

@@ -182,27 +182,47 @@ impl KeyboardRgbService {
             .try_write_settings(app_settings::KB_POWER_STATUS, &[u8::from(on)]);
 
         if on {
-            let mask = rgb::MASTER_POWER_PREFIX
-                | rgb::MASTER_POWER_SUBFLAG
-                | (1 << rgb::MASTER_POWER_BIT_ENABLE)
-                | (1 << rgb::MASTER_POWER_BIT_LOGO)
-                | (1 << rgb::MASTER_POWER_BIT_LIGHTBAR)
-                | (1 << rgb::MASTER_POWER_BIT_LEFT)
-                | (1 << rgb::MASTER_POWER_BIT_MID)
-                | (1 << rgb::MASTER_POWER_BIT_RIGHT);
-            self.send_kb_packet(mask);
-
-            if s.brightness == 0 {
-                s.brightness = s.last_non_zero_brightness.max(1);
-            }
-            let step_val = rgb::BRIGHTNESS_STEPS[s.brightness as usize];
-            self.send_kb_packet(rgb::BRIGHTNESS_PREFIX | u32::from(step_val));
-            self.send_zone_color(KeyboardZone::Left, s.left);
-            self.send_zone_color(KeyboardZone::Mid, s.mid);
-            self.send_zone_color(KeyboardZone::Right, s.right);
+            self.send_power_on_sequence(&mut s);
         } else {
-            self.send_kb_packet(rgb::MASTER_POWER_PREFIX | rgb::MASTER_POWER_SUBFLAG);
+            self.send_power_off_sequence();
         }
+    }
+
+    /// Temporarily blanks or restores keyboard LEDs for idle sleep without altering saved power state.
+    pub fn set_sleep_active(&self, sleeping: bool) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if sleeping {
+            self.send_power_off_sequence();
+        } else if s.is_powered {
+            self.send_power_on_sequence(&mut s);
+        }
+    }
+
+    fn send_power_off_sequence(&self) {
+        // Matches CC30 RGBKB.SetLedOnOff(): send brightness 0 (0xF400_0000) before master off (0xE000_0007).
+        self.send_kb_packet(rgb::BRIGHTNESS_PREFIX);
+        self.send_kb_packet(rgb::MASTER_POWER_PREFIX | rgb::MASTER_POWER_SUBFLAG);
+    }
+
+    fn send_power_on_sequence(&self, s: &mut RgbInner) {
+        let mask = rgb::MASTER_POWER_PREFIX
+            | rgb::MASTER_POWER_SUBFLAG
+            | (1 << rgb::MASTER_POWER_BIT_ENABLE)
+            | (1 << rgb::MASTER_POWER_BIT_LOGO)
+            | (1 << rgb::MASTER_POWER_BIT_LIGHTBAR)
+            | (1 << rgb::MASTER_POWER_BIT_LEFT)
+            | (1 << rgb::MASTER_POWER_BIT_MID)
+            | (1 << rgb::MASTER_POWER_BIT_RIGHT);
+        self.send_kb_packet(mask);
+
+        if s.brightness == 0 {
+            s.brightness = s.last_non_zero_brightness.max(1);
+        }
+        let step_val = rgb::BRIGHTNESS_STEPS[s.brightness as usize];
+        self.send_kb_packet(rgb::BRIGHTNESS_PREFIX | u32::from(step_val));
+        self.send_zone_color(KeyboardZone::Left, s.left);
+        self.send_zone_color(KeyboardZone::Mid, s.mid);
+        self.send_zone_color(KeyboardZone::Right, s.right);
     }
 
     pub fn set_sleep_timeout(&self, seconds: i32) {
@@ -217,8 +237,7 @@ impl KeyboardRgbService {
         if clamped == 0 {
             self.native
                 .try_write_settings(app_settings::KB_SLEEP_TIMER_TRIGGER, &[0]);
-            let payload = rgb::SLEEP_TIMER_PREFIX | u32::from(rgb::SLEEP_TIMER_DISABLE_FLAG);
-            self.send_sys_packet(constants::SUB_SLEEP_TIMER, payload);
+            self.send_sys_packet(constants::SUB_SLEEP_TIMER, 0);
         } else {
             self.native
                 .try_write_settings(app_settings::KB_SLEEP_TIMER_TRIGGER, &[1]);
@@ -231,9 +250,8 @@ impl KeyboardRgbService {
                 .try_write_settings(app_settings::KB_SLEEP_TIMER_MINUTE, &[m]);
             self.native
                 .try_write_settings(app_settings::KB_SLEEP_TIMER_SECOND, &[sec]);
-            let payload = (u32::from(rgb::SLEEP_TIMER_ENABLE_FLAG) << 16)
-                | (u32::from(m) << 8)
-                | u32::from(sec);
+            // Matches CC30 BaseKB.SetSleepTimerTrigger: 0x18000000 | (seconds << 8) | 0xFF
+            let payload = ((clamped as u32) << 8) | u32::from(rgb::SLEEP_TIMER_ENABLE_FLAG);
             self.send_sys_packet(constants::SUB_SLEEP_TIMER, payload);
         }
     }
