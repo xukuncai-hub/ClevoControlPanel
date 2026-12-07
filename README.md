@@ -17,6 +17,29 @@
 
 ---
 
+## 兼容性
+
+> **早期项目说明**：本项目目前仍处于早期开发阶段，不同代际蓝天模具的 EC 协议、BIOS 与驱动差异较大，**暂不能完美兼容所有机型**。如果你急需适配其他型号，欢迎直接 Fork / 参考本仓库源码自行改造（也欢迎提 PR 贡献适配），或加入下方交流群反馈硬件探测信息一起完善。
+
+- **适用平台**：蓝天（Clevo）模具及同平台贴牌机型（支持 `InsydeDCHU + AcpiBridge`、`CLEVO_GET` WMI 回退，启动自动请求管理员权限）。
+- **已完美适配（实机验证通过）**：
+  - **七彩虹（COLORFUL）隐星 P15 24H**（`i5-12450H + RTX 4060`）：性能模式、风扇策略与偏移、一键除尘、16 色预设 + 自定义 RGB 调色、纯键盘空闲自动休眠、触控板、屏幕刷新率与显卡 MUX 切换均已实机验证。
+  - **七彩虹（COLORFUL）将星 X15 AT 23**（`COLORFUL X15 AT 23`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证背光、RGB、风扇与偏移控制。
+- **部分兼容**：
+  - **15 色背光键盘（`KB 0x06` / `0x16`）** 识别与灯效协议支持。
+- **社区适配分支（Fork）**：
+  - **神舟（Hasee）战神 G7-CT7NA**：由 [@SeanLiu1995](https://github.com/SeanLiu1995) 基于本项目改造的机型适配版 → [SeanLiu1995/ClevoControlPanel](https://github.com/SeanLiu1995/ClevoControlPanel)
+- **无硬件降级**：在非 Clevo 设备或未加载 `InsydeDCHU.dll` 时自动进入模拟模式（`--mock`），仅展示界面与交互，不会误写硬件。
+
+## 交流反馈群
+
+<div align="center">
+  <b>蓝天模具交流群（QQ 群号：1092104015）</b><br>
+  <img src="docs/qq-group.png" alt="蓝天模具交流群二维码" width="220"/>
+</div>
+
+---
+
 ## 界面预览
 
 <table>
@@ -64,22 +87,6 @@
   - 独立轻量热键守护进程（默认 `Ctrl + Q`，支持自定义任意组合键/功能键），最小化到托盘后也可随时唤醒或切换显示；点击「退出」时同步清理守护进程，不残留后台进程。
   - 隐藏到托盘后自动降低后台采样频率并调用 `SetProcessWorkingSetSize` 释放冗余内存。
 - **原厂服务接管**：支持检测并挂起/恢复 `CCDCHUService`，防止原厂后台服务覆盖当前风扇与性能配置。
-
----
-
-## 兼容性
-
-> **早期项目说明**：本项目目前仍处于早期开发阶段，不同代际蓝天模具的 EC 协议、BIOS 与驱动差异较大，**暂不能完美兼容所有机型**。如果你急需适配其他型号，欢迎直接 Fork / 参考本仓库源码自行改造（也欢迎提 PR 贡献适配），或加入下方交流群反馈硬件探测信息一起完善。
-
-- **适用平台**：蓝天（Clevo）模具及同平台贴牌机型（支持 `InsydeDCHU + AcpiBridge`、`CLEVO_GET` WMI 回退，启动自动请求管理员权限）。
-- **已完美适配（实机验证通过）**：
-  - **七彩虹（COLORFUL）隐星 P15 24H**（`i5-12450H + RTX 4060`）：性能模式、风扇策略与偏移、一键除尘、16 色预设 + 自定义 RGB 调色、纯键盘空闲自动休眠、触控板、屏幕刷新率与显卡 MUX 切换均已实机验证。
-  - **七彩虹（COLORFUL）将星 X15 AT 23**（`COLORFUL X15 AT 23`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证背光、RGB、风扇与偏移控制。
-- **部分兼容**：
-  - **15 色背光键盘（`KB 0x06` / `0x16`）** 识别与灯效协议支持。
-- **社区适配分支（Fork）**：
-  - **神舟（Hasee）战神 G7-CT7NA**：由 [@SeanLiu1995](https://github.com/SeanLiu1995) 基于本项目改造的机型适配版 → [SeanLiu1995/ClevoControlPanel](https://github.com/SeanLiu1995/ClevoControlPanel)
-- **无硬件降级**：在非 Clevo 设备或未加载 `InsydeDCHU.dll` 时自动进入模拟模式（`--mock`），仅展示界面与交互，不会误写硬件。
 
 ---
 
@@ -131,11 +138,6 @@ cargo build --release -p clevo-app
 | **开源协议** | [MIT License](LICENSE) |
 
 如果这个项目对你有帮助，欢迎点一个 **Star ⭐** 或提交 **Issue / PR** 反馈更多蓝天模具机型的适配情况！
-
-<div align="center">
-  <b>蓝天模具交流群（QQ 群号：1092104015）</b><br>
-  <img src="docs/qq-group.png" alt="蓝天模具交流群二维码" width="240"/>
-</div>
 
 ---
 
