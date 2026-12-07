@@ -77,6 +77,8 @@
   - **七彩虹（COLORFUL）将星 X15 AT 23**（`COLORFUL X15 AT 23`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证背光、RGB、风扇与偏移控制。
 - **部分兼容**：
   - **15 色背光键盘（`KB 0x06` / `0x16`）** 识别与灯效协议支持。
+- **社区适配分支（Fork）**：
+  - **神舟（Hasee）战神 G7-CT7NA**：由 [@SeanLiu1995](https://github.com/SeanLiu1995) 基于本项目改造的机型适配版 → [SeanLiu1995/ClevoControlPanel](https://github.com/SeanLiu1995/ClevoControlPanel)
 - **无硬件降级**：在非 Clevo 设备或未加载 `InsydeDCHU.dll` 时自动进入模拟模式（`--mock`），仅展示界面与交互，不会误写硬件。
 
 ---
