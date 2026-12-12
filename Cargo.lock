@@ -576,19 +576,21 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "clevo-app"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "clevo-core",
  "png 0.18.1",
  "rune",
+ "rune-fx",
  "serde",
  "serde_json",
+ "wgpu",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "clevo-core"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "libloading",
  "serde",
@@ -2772,6 +2774,17 @@ dependencies = [
  "serde_json",
  "unicode-segmentation",
  "zeroize",
+]
+
+[[package]]
+name = "rune-fx"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=c9fb705446913bf203fb29cb96e8ccc4a1d6ad1f#c9fb705446913bf203fb29cb96e8ccc4a1d6ad1f"
+dependencies = [
+ "bytemuck",
+ "rune-motion",
+ "rune-staging",
+ "wgpu",
 ]
 
 [[package]]

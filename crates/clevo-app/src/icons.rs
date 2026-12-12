@@ -1,4 +1,19 @@
-use rune::{Color, El, LineCap, Path, Shape, canvas};
+use rune::{Color, El, Icon, LineCap, Path, Shape, canvas};
+
+/// Monochrome 9-blade swept aerodynamic impeller rotor (`viewBox="0 0 100 100"`),
+/// rendered via `rune::icon(&TURBINE_ROTOR, size)` for Rune's zero-CPU GPU `LoopSpec::rotation` path.
+pub static TURBINE_ROTOR: Icon = Icon {
+    name: "clevo-turbine-rotor",
+    view: 100.0,
+    body: r#"<path fill="currentColor" d="M63.86 51.95 Q79.23 60.34 87.60 76.84 Q91.12 71.93 92.30 65.92 Q79.35 52.95 63.86 48.05 Z M59.36 60.41 Q65.74 76.71 61.55 94.73 Q67.40 93.23 72.17 89.39 Q70.59 71.12 61.88 57.41 Z M50.48 63.99 Q44.89 80.58 30.09 91.69 Q35.54 94.30 41.66 94.42 Q52.20 79.42 54.33 63.31 Z M41.38 61.03 Q26.43 70.14 7.95 69.14 Q10.45 74.64 15.06 78.67 Q32.77 73.95 44.76 62.98 Z M36.30 52.91 Q19.00 50.28 5.49 37.64 Q3.86 43.45 4.80 49.51 Q21.41 57.27 37.64 56.58 Z M37.64 43.42 Q26.07 30.29 23.85 11.91 Q18.86 15.33 15.69 20.57 Q23.42 37.19 36.30 47.09 Z M44.76 37.02 Q44.34 19.52 54.45 4.01 Q48.43 3.43 42.64 5.40 Q37.87 23.11 41.38 38.97 Z M54.33 36.69 Q65.26 23.01 82.97 17.63 Q78.74 13.32 73.03 11.11 Q58.00 21.60 50.48 36.01 Z M61.88 42.59 Q79.03 39.13 96.06 46.39 Q95.59 40.37 92.64 35.01 Q74.38 33.39 59.36 39.59 Z"/><circle cx="50" cy="50" r="14.5" fill="currentColor"/>"#,
+};
+
+/// Monochrome specular leading-edge highlight matching `TURBINE_ROTOR` in GPU rotation lockstep.
+pub static TURBINE_ROTOR_EDGE: Icon = Icon {
+    name: "clevo-turbine-rotor-edge",
+    view: 100.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" d="M63.86 51.95 Q79.23 60.34 87.60 76.84 M59.36 60.41 Q65.74 76.71 61.55 94.73 M50.48 63.99 Q44.89 80.58 30.09 91.69 M41.38 61.03 Q26.43 70.14 7.95 69.14 M36.30 52.91 Q19.00 50.28 5.49 37.64 M37.64 43.42 Q26.07 30.29 23.85 11.91 M44.76 37.02 Q44.34 19.52 54.45 4.01 M54.33 36.69 Q65.26 23.01 82.97 17.63 M61.88 42.59 Q79.03 39.13 96.06 46.39"/>"#,
+};
 
 fn icon_canvas(shape: Shape, size: f32) -> El {
     canvas(shape.view_box(24.0, 24.0)).size(size, size)
@@ -146,17 +161,28 @@ pub fn icon_leaf(color: Color, size: f32) -> El {
     icon_canvas(s, size)
 }
 
-/// Balanced pulse icon for Entertainment mode & Auto fan.
-pub fn icon_balance(color: Color, size: f32) -> El {
+/// Balanced cockpit gauge icon for Entertainment mode & Overview tab.
+pub fn icon_gauge(color: Color, size: f32) -> El {
+    let mut arc = Vec::with_capacity(20);
+    for i in 0..=18 {
+        let deg = 140.0 + (260.0 * i as f32 / 18.0);
+        let rad = deg.to_radians();
+        arc.push([12.0 + rad.cos() * 8.0, 13.0 + rad.sin() * 8.0]);
+    }
+    let hub: Vec<[f32; 2]> = (0..10)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 10.0;
+            [12.0 + a.cos() * 1.7, 13.5 + a.sin() * 1.7]
+        })
+        .collect();
     let s = Shape::new()
-        .line([12.0, 4.0], [12.0, 20.0], 1.8, LineCap::Round, color)
-        .line([4.0, 12.0], [20.0, 12.0], 1.8, LineCap::Round, color)
-        .line([6.8, 6.8], [17.2, 17.2], 1.6, LineCap::Round, color)
-        .line([17.2, 6.8], [6.8, 17.2], 1.6, LineCap::Round, color);
+        .stroke(arc, 1.85, color)
+        .line([12.0, 13.5], [16.2, 9.2], 1.85, LineCap::Round, color)
+        .fill(hub, color);
     icon_canvas(s, size)
 }
 
-/// Gentle wind waves for Silent / Noiseless fan.
+/// Gentle wind waves for Silent fan mode.
 pub fn icon_wind(color: Color, size: f32) -> El {
     let p1 = Path::new()
         .move_to([4.0, 9.0])
@@ -355,28 +381,69 @@ pub fn icon_shield(color: Color, size: f32) -> El {
     icon_canvas(Shape::new().stroke_path(&p, 1.8, LineCap::Round, color), size)
 }
 
-/// Palette icon for Appearance / RGB colors.
-pub fn icon_palette(color: Color, size: f32) -> El {
-    let ring: Vec<[f32; 2]> = (0..22)
+/// Sparkle / lighting star icon for Lighting tab & RGB effects.
+pub fn icon_sparkle(color: Color, size: f32) -> El {
+    let main_star = Path::new()
+        .move_to([12.0, 3.0])
+        .quad_to([12.4, 11.6], [21.0, 12.0])
+        .quad_to([12.4, 12.4], [12.0, 21.0])
+        .quad_to([11.6, 12.4], [3.0, 12.0])
+        .quad_to([11.6, 11.6], [12.0, 3.0])
+        .close();
+    let s = Shape::new()
+        .stroke_path(&main_star, 1.75, LineCap::Round, color)
+        .line([18.5, 4.2], [18.5, 7.2], 1.5, LineCap::Round, color)
+        .line([17.0, 5.7], [20.0, 5.7], 1.5, LineCap::Round, color);
+    icon_canvas(s, size)
+}
+
+/// Info / About circle icon for Settings environment card.
+pub fn icon_info(color: Color, size: f32) -> El {
+    let ring: Vec<[f32; 2]> = (0..26)
         .map(|i| {
-            let a = i as f32 * std::f32::consts::TAU / 21.0;
-            [12.0 + a.cos() * 8.2, 12.0 + a.sin() * 8.2]
+            let a = i as f32 * std::f32::consts::TAU / 25.0;
+            [12.0 + a.cos() * 8.5, 12.0 + a.sin() * 8.5]
         })
         .collect();
+    let dot: Vec<[f32; 2]> = (0..10)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 10.0;
+            [12.0 + a.cos() * 1.15, 8.2 + a.sin() * 1.15]
+        })
+        .collect();
+    let s = Shape::new()
+        .stroke(ring, 1.75, color)
+        .fill(dot, color)
+        .line([12.0, 11.2], [12.0, 16.4], 1.85, LineCap::Round, color);
+    icon_canvas(s, size)
+}
+
+/// Palette icon for Appearance / RGB colors.
+pub fn icon_palette(color: Color, size: f32) -> El {
+    let outline = Path::new()
+        .move_to([12.0, 3.5])
+        .quad_to([20.2, 3.5], [20.2, 11.2])
+        .quad_to([20.2, 15.2], [16.5, 15.2])
+        .line_to([15.2, 15.2])
+        .quad_to([13.6, 15.2], [13.8, 17.2])
+        .quad_to([14.1, 20.5], [11.2, 20.5])
+        .quad_to([3.8, 20.5], [3.8, 12.0])
+        .quad_to([3.8, 3.5], [12.0, 3.5])
+        .close();
     let dot = |cx: f32, cy: f32| -> Vec<[f32; 2]> {
         (0..10)
             .map(|i| {
                 let a = i as f32 * std::f32::consts::TAU / 10.0;
-                [cx + a.cos() * 1.5, cy + a.sin() * 1.5]
+                [cx + a.cos() * 1.25, cy + a.sin() * 1.25]
             })
             .collect()
     };
     let s = Shape::new()
-        .stroke(ring, 1.8, color)
-        .fill(dot(9.0, 9.0), color)
-        .fill(dot(15.0, 9.0), color)
-        .fill(dot(8.5, 14.5), color)
-        .fill(dot(15.0, 14.8), color);
+        .stroke_path(&outline, 1.75, LineCap::Round, color)
+        .fill(dot(8.4, 9.2), color)
+        .fill(dot(12.2, 7.2), color)
+        .fill(dot(16.0, 9.4), color)
+        .fill(dot(8.2, 13.6), color);
     icon_canvas(s, size)
 }
 

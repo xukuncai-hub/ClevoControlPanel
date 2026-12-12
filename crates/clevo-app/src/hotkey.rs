@@ -90,6 +90,8 @@ pub struct AppConfig {
     pub minimize_to_tray: bool,
     #[serde(default = "default_glass_transparency")]
     pub glass_transparency: f32,
+    #[serde(default)]
+    pub custom_fan_curve: Option<[(u8, u8); 6]>,
 }
 
 impl Default for AppConfig {
@@ -100,6 +102,7 @@ impl Default for AppConfig {
             accent_idx: 4, // 森绿
             minimize_to_tray: true,
             glass_transparency: default_glass_transparency(),
+            custom_fan_curve: None,
         }
     }
 }
@@ -129,6 +132,17 @@ pub fn load_config() -> AppConfig {
         cfg.hotkey = HotkeyBinding::default();
     }
     cfg.glass_transparency = cfg.glass_transparency.clamp(0.0, 0.90);
+    if let Some(ref mut curve) = cfg.custom_fan_curve {
+        let mut min_t = 30u8;
+        let mut min_d = 10u8;
+        for (i, (temp, duty)) in curve.iter_mut().enumerate() {
+            let max_t = 95u8.saturating_sub(((5 - i) as u8) * 3);
+            *temp = (*temp).clamp(min_t, max_t);
+            min_t = (*temp).saturating_add(3);
+            *duty = (*duty).clamp(min_d, 100);
+            min_d = *duty;
+        }
+    }
     cfg
 }
 
