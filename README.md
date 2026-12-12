@@ -113,6 +113,33 @@
 
 ---
 
+## 快速使用指南
+
+### 1. 下载程序
+前往 [Releases](https://github.com/xukuncai-hub/ClevoControlPanel/releases/latest) 下载：
+- **`ClevoControlPanel-v2.1.0-win-x64.zip`**：解压到任意目录后运行 `clevo-app.exe`；
+- 或直接下载单文件 **`clevo-app.exe`**。
+
+### 2. 直接运行（自动识别系统驱动与 DLL）
+本程序**不需要手动安装额外驱动，通常也不需要手动复制 DLL**。启动后会按以下优先级自动连接硬件：
+1. `C:\Windows\System32\InsydeDCHU.dll`
+2. `C:\Windows\System32\DriverStore\FileRepository\*`（自动匹配含 `dchu` / `clevo` / `insyde` / `acpibridge` 的原厂驱动目录）
+3. `C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll`（含 `DCHU\` 子目录）与 `C:\Program Files\ControlCenter\InsydeDCHU.dll`
+4. 程序同级目录的 `InsydeDCHU.dll`（仅当系统以上路径都找不到时作为兜底）
+5. **`CLEVO_GET` WMI 兼容通道**（当 `InsydeDCHU` 探测或写入受限时自动回退）
+
+> 顶栏徽章会实时显示当前连接状态：
+> - **`EC`**：已通过 `InsydeDCHU + AcpiBridge` 正常连接硬件
+> - **`WMI`**：已通过 `CLEVO_GET` WMI 兼容通道连接
+> - **`模拟`**：未检测到蓝天硬件环境或缺少 `InsydeDCHU.dll`（可打开「设备」页查看具体诊断提示）
+
+### 3. 如果提示缺少 `InsydeDCHU.dll` 或控制被覆盖
+- **缺少 DLL**：请确保电脑已安装本机对应的官方 Control Center 或 `AcpiBridge` 驱动（只需装驱动，无需打开原厂 UWP 界面）；或自行从本机原厂驱动包中提取 `InsydeDCHU.dll` 放到 `clevo-app.exe` 同级目录。
+- **风扇 / 性能模式被原厂服务重置**：右键 **以管理员身份运行** `clevo-app.exe`，前往「**设置 → 原厂服务 (`CCDCHUService`)**」将其挂起即可（仅此操作需要管理员权限，日常运行无需 UAC）。
+- **自定义数据与开机自启**：配置文件与自定义二维 EC 曲线保存在 `%APPDATA%\ClevoControlPanel\config.json`；在「设置」中开启「开机自动启动」即可登录时静默驻留托盘（`Ctrl + Q` 全局唤起/隐藏）。
+
+---
+
 ## 快速构建与测试
 
 ### 环境要求
