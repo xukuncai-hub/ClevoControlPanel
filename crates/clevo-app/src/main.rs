@@ -675,6 +675,31 @@ mod tests {
         rt.pointer_up(cfx, cfy);
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.turbo_fan);
+
+        // Switching fan mode to Static stops GPU rotation cleanly
+        let (sx, sy) = rt
+            .find("cooling-fan-anim-static")
+            .expect("cooling static fan toggle");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.fan_animation);
+        rt.frame(0.20);
+        let (_, static_rotated) = glyph_angles(&rt.instances);
+        assert_eq!(
+            static_rotated, 0,
+            "expected static fan mode to keep turbine glyphs completely stationary"
+        );
+
+        // Anti-dizziness period bounds: always >= 2.2s/rev (<= ~4.1 Hz blade-pass for 9 blades)
+        assert_eq!(widgets::turbine_spin_period(0, 0, false), None);
+        let turbo_period = widgets::turbine_spin_period(5600, 100, true).unwrap();
+        let idle_period = widgets::turbine_spin_period(1200, 20, false).unwrap();
+        assert!(
+            (2.2..=7.5).contains(&turbo_period) && (2.2..=7.5).contains(&idle_period),
+            "expected gentle anti-dizziness spin period: turbo={turbo_period}, idle={idle_period}"
+        );
+        assert!(turbo_period < idle_period);
     }
 
     #[test]

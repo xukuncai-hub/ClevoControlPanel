@@ -82,6 +82,10 @@ const fn default_glass_transparency() -> f32 {
     0.70
 }
 
+const fn default_fan_animation() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub hotkey: HotkeyBinding,
@@ -90,6 +94,8 @@ pub struct AppConfig {
     pub minimize_to_tray: bool,
     #[serde(default = "default_glass_transparency")]
     pub glass_transparency: f32,
+    #[serde(default = "default_fan_animation")]
+    pub fan_animation: bool,
     #[serde(default)]
     pub custom_fan_curve: Option<[(u8, u8); 6]>,
 }
@@ -102,6 +108,7 @@ impl Default for AppConfig {
             accent_idx: 4, // 森绿
             minimize_to_tray: true,
             glass_transparency: default_glass_transparency(),
+            fan_animation: default_fan_animation(),
             custom_fan_curve: None,
         }
     }

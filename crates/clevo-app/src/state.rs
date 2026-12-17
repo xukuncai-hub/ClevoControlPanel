@@ -171,6 +171,8 @@ pub struct AppState {
     pub tab: Tab,
     pub nav_drag_x: Option<f32>,
     pub theme_drag_x: Option<f32>,
+    pub fan_anim_drag_key: Option<&'static str>,
+    pub fan_anim_drag_x: Option<f32>,
     pub power_drag_frac: Option<f32>,
     pub fan_drag_frac: Option<f32>,
     pub active_slider_key: Option<&'static str>,
@@ -215,6 +217,7 @@ pub struct AppState {
     pub emergency_cooling_enabled: bool,
     pub emergency_active: bool,
     pub minimize_to_tray: bool,
+    pub fan_animation: bool,
     pub auto_start: bool,
     pub oem_installed: bool,
     pub oem_running: bool,
@@ -346,6 +349,8 @@ impl AppState {
             tab: Tab::Performance,
             nav_drag_x: None,
             theme_drag_x: None,
+            fan_anim_drag_key: None,
+            fan_anim_drag_x: None,
             power_drag_frac: None,
             fan_drag_frac: None,
             active_slider_key: None,
@@ -386,6 +391,7 @@ impl AppState {
             emergency_cooling_enabled: true,
             emergency_active: false,
             minimize_to_tray: cfg.minimize_to_tray,
+            fan_animation: cfg.fan_animation,
             auto_start: if live_probe {
                 autostart::is_auto_start_enabled()
             } else {
@@ -866,6 +872,7 @@ impl AppState {
             accent_idx: self.accent_idx,
             minimize_to_tray: self.minimize_to_tray,
             glass_transparency: self.glass_transparency,
+            fan_animation: self.fan_animation,
             custom_fan_curve: self.custom_curve_active.then_some(self.custom_fan_curve),
         });
     }
@@ -895,6 +902,18 @@ impl AppState {
         if self.minimize_to_tray != enabled {
             self.minimize_to_tray = enabled;
             self.persist_config();
+        }
+    }
+
+    pub fn set_fan_animation(&mut self, enabled: bool) {
+        if self.fan_animation != enabled {
+            self.fan_animation = enabled;
+            self.persist_config();
+            self.set_status_toast(if enabled {
+                "风扇图标已设为动态（柔和防眩晕转速）"
+            } else {
+                "风扇图标已设为静态显示"
+            });
         }
     }
 

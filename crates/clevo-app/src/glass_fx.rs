@@ -132,14 +132,14 @@ impl Compositor<AppState> for LiquidGlassCompositor {
                             depth: if dark { 19.0 } else { 18.0 },
                             dispersion: 0.22,
                             magnification: 1.02,
-                            frost: if dark { 0.38 } else { 0.34 },
+                            frost: if dark { 0.28 } else { 0.22 },
                             frost_sigma: 18.0,
                             rim: if dark { 0.72 } else { 1.9 },
                             light_angle: STUDIO_LIGHT_ANGLE,
                             shadow: 0.0,
                             tint: if dark { rgb(0x1b212e) } else { rgb(0xffffff) },
                             tint_amount: if dark { 0.10 } else { 0.0 },
-                            veil: if dark { 0.48 } else { 0.70 },
+                            veil: if dark { 0.30 } else { 0.42 },
                             ..Default::default()
                         };
                         Fx::lens(params).on(Shape::capsule(x, y, w, h))
@@ -158,14 +158,14 @@ impl Compositor<AppState> for LiquidGlassCompositor {
                             shadow: 0.0,
                             tint: if dark { rgb(0x3a465c) } else { rgb(0xe4ebf5) },
                             tint_amount: 0.06,
-                            veil: if dark { 0.42 } else { 0.36 },
+                            veil: if dark { 0.24 } else { 0.22 },
                             ..Default::default()
                         };
                         let active = LensParams {
-                            bevel: (h * 0.26).clamp(10.0, 13.5),
-                            depth: 18.0,
-                            dispersion: 0.24,
-                            magnification: 1.13,
+                            bevel: (h * 0.22).clamp(8.0, 11.0),
+                            depth: 10.0,
+                            dispersion: 0.04,
+                            magnification: 1.12,
                             frost: 0.0,
                             frost_sigma: 4.0,
                             rim: if dark { 1.25 } else { 2.4 },
@@ -229,7 +229,7 @@ impl Compositor<AppState> for LiquidGlassCompositor {
                             shadow: if dark { 0.20 } else { 0.055 },
                             tint: rest_tint,
                             tint_amount: if dark { 0.06 } else { 0.02 },
-                            veil: if dark { 0.78 } else { 0.88 },
+                            veil: if dark { 0.36 } else { 0.44 },
                             ..Default::default()
                         };
                         let active = LensParams {
@@ -264,14 +264,14 @@ impl Compositor<AppState> for LiquidGlassCompositor {
                             shadow: if dark { 0.20 } else { 0.06 },
                             tint: if dark { rgb(0x2d374c) } else { rgb(0xffffff) },
                             tint_amount: if dark { 0.06 } else { 0.02 },
-                            veil: if dark { 0.76 } else { 0.88 },
+                            veil: if dark { 0.36 } else { 0.42 },
                             ..Default::default()
                         };
                         let active = LensParams {
-                            bevel: 8.0,
-                            depth: 14.0,
-                            dispersion: 0.22,
-                            magnification: 1.11,
+                            bevel: 6.5,
+                            depth: 9.0,
+                            dispersion: 0.04,
+                            magnification: 1.10,
                             frost: 0.0,
                             frost_sigma: 4.0,
                             rim: if dark { 1.20 } else { 2.35 },

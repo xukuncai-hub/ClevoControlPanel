@@ -113,9 +113,9 @@ fn full_ring_path(cx: f32, cy: f32, r_mid: f32, thickness: f32, steps: usize) ->
     p.close()
 }
 
-/// Computes perceptual GPU rotation period (seconds/rev) from fan RPM / duty / turbo.
-/// Quantized to 0.05s steps to avoid retiming on tiny sensor jitter, while staying cleanly
-/// below 60Hz 9-blade wagon-wheel aliasing so spinning blades always read crisply.
+/// Computes gentle, anti-dizziness GPU rotation period (seconds/rev) from fan RPM / duty / turbo.
+/// With 9 blades, keeping period in [2.20s, 7.50s] caps blade-pass frequency at ~1.2–4.1 Hz,
+/// well below the 8–30 Hz stroboscopic flicker/vestibular discomfort zone while still conveying load.
 pub fn turbine_spin_period(rpm: u32, duty_pct: u8, turbo: bool) -> Option<f64> {
     if !turbo && rpm == 0 && duty_pct == 0 {
         return None;
@@ -127,8 +127,8 @@ pub fn turbine_spin_period(rpm: u32, duty_pct: u8, turbo: bool) -> Option<f64> {
         let from_duty = (f64::from(duty_pct) / 100.0).clamp(0.0, 1.0);
         from_rpm.max(from_duty)
     };
-    let raw = (2.80 - 2.46 * load.powf(0.75)).clamp(0.34, 2.80);
-    Some((raw * 20.0).round() / 20.0)
+    let raw = (7.50 - 5.30 * load.powf(0.75)).clamp(2.20, 7.50);
+    Some((raw * 10.0).round() / 10.0)
 }
 
 /// 270° Circular Thermal Arc Dial for CPU / GPU cockpit telemetry.
@@ -248,6 +248,7 @@ pub fn turbine_fan_gauge(
     rpm: u32,
     duty_pct: u8,
     turbo: bool,
+    animated: bool,
     dial_size: f32,
     t: AppTheme,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
@@ -341,7 +342,7 @@ pub fn turbine_fan_gauge(
         .absolute(rotor_inset, rotor_inset)
         .color(t.blade_edge);
 
-    if let Some(period) = turbine_spin_period(rpm, effective_duty, turbo) {
+    if animated && let Some(period) = turbine_spin_period(rpm, effective_duty, turbo) {
         rotor_el = rotor_el.looping(LoopSpec::rotation(period));
         edge_el = edge_el.looping(LoopSpec::rotation(period));
     }
