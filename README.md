@@ -24,7 +24,7 @@
 - **已完美适配（实机验证通过）**：
   - **七彩虹（COLORFUL）隐星 P15 24H**（`i5-12450H + RTX 4060`）：性能模式、风扇策略与偏移、二维自定义 EC 曲线、一键除尘、16 色预设 + 自定义 RGB 调色、纯键盘空闲自动休眠、触控板、屏幕刷新率与显卡 MUX 切换均已实机验证。
   - **七彩虹（COLORFUL）将星 X15 AT 23**（`COLORFUL X15 AT 23`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证背光、RGB、风扇与偏移控制。
-  - **七彩虹（COLORFIRE）MEOW R16 24H**（`AMD Ryzen 9 7845HX + RTX 4070 Laptop`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证 3 档性能模式（`安静 / 娱乐 / 性能` + `quiet_plus` 同步与真实降频）、`CMD 79` 与 PCIe ASPM 同步、风扇策略/曲线、DSDT 反吹能力探测、AMD HX 温控阈值与开机恢复性能模式。
+  - **七彩虹（COLORFIRE）MEOW R16 24H**（`AMD Ryzen 9 7845HX + RTX 4070 Laptop`，`KB 0x06` 15 色背光）：已通过 `InsydeDCHU + AcpiBridge` 实机验证 3 档性能模式（`安静 / 娱乐 / 性能` + `quiet_plus` 同步与真实降频）、`CMD 79` 与 PCIe ASPM 同步、风扇策略/曲线、DSDT 反吹能力探测、AMD HX 温控阈值与开机/唤醒恢复性能模式。
 - **部分兼容**：
   - **15 色背光键盘（`KB 0x06` / `0x16`）** 识别与灯效协议支持。
 - **社区适配分支（Fork）**：

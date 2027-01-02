@@ -135,11 +135,28 @@ pub fn curve_to_ec_offset(curve: &[(u8, u8); 6], temp_c: u8) -> u8 {
     }
 }
 
+pub fn resolve_restore_power_mode(
+    capabilities: HardwareCapabilities,
+    current: PowerMode,
+) -> PowerMode {
+    if capabilities.supports_power_mode(current) {
+        current
+    } else if capabilities.supports_power_mode(PowerMode::Entertainment) {
+        PowerMode::Entertainment
+    } else {
+        *capabilities
+            .supported_power_modes()
+            .first()
+            .unwrap_or(&PowerMode::Entertainment)
+    }
+}
+
 /// Shared control flags read by the background worker thread so EC I/O never runs on the UI thread.
 pub struct BgShared {
     pub emergency_cooling_enabled: bool,
     pub emergency_active: bool,
     pub thermal_profile: EmergencyThermalProfile,
+    pub restore_power_mode_on_startup: bool,
     pub kb_powered: bool,
     pub kb_sleep_timeout_seconds: i32,
     pub kb_mode: RgbEffectMode,
@@ -316,6 +333,7 @@ impl AppState {
             emergency_cooling_enabled: true,
             emergency_active: false,
             thermal_profile,
+            restore_power_mode_on_startup: cfg.restore_power_mode_on_startup,
             kb_powered: kb.is_powered,
             kb_sleep_timeout_seconds: kb.sleep_timeout_seconds,
             kb_mode: kb.mode,
@@ -997,30 +1015,20 @@ impl AppState {
     }
 
     pub fn startup_restore_power_mode(&self) -> PowerMode {
-        if self.capabilities.supports_power_mode(self.power_mode) {
-            self.power_mode
-        } else if self
-            .capabilities
-            .supports_power_mode(PowerMode::Entertainment)
-        {
-            PowerMode::Entertainment
-        } else {
-            *self
-                .capabilities
-                .supported_power_modes()
-                .first()
-                .unwrap_or(&PowerMode::Entertainment)
-        }
+        resolve_restore_power_mode(self.capabilities, self.power_mode)
     }
 
     pub fn set_restore_power_mode_on_startup(&mut self, enabled: bool) {
         if self.restore_power_mode_on_startup != enabled {
             self.restore_power_mode_on_startup = enabled;
+            if let Ok(mut bg) = self.bg.lock() {
+                bg.restore_power_mode_on_startup = enabled;
+            }
             self.persist_config();
             self.set_status_toast(if enabled {
-                "已开启启动恢复性能模式（开机自动解除 EC 限频）"
+                "已开启启动/唤醒恢复性能模式（开机与睡醒自动解除 EC 限频）"
             } else {
-                "已关闭启动恢复性能模式"
+                "已关闭启动/唤醒恢复性能模式"
             });
         }
     }

@@ -495,16 +495,16 @@ pub(super) fn settings_view(s: &AppState, t: AppTheme) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(1.0)
-                        .child(text("启动恢复性能模式").font(FONT_CARD_TITLE).color(t.text))
+                        .child(text("启动/唤醒恢复性能模式").font(FONT_CARD_TITLE).color(t.text))
                         .child(
-                            text("启动时重发上次档位，仅冷启动锁频机型需开启")
+                            text("开机或睡眠唤醒自动下发档位，解除 EC 限频")
                                 .font(FONT_CAPTION)
                                 .color(t.text_muted),
                         ),
                 )
                 .child(switch_control(
                     "restore-power-mode-switch",
-                    "启动恢复性能模式",
+                    "启动/唤醒恢复性能模式",
                     s.restore_power_mode_on_startup,
                     s,
                     t,

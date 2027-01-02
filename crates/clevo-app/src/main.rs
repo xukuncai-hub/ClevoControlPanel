@@ -42,6 +42,103 @@ fn apply_startup_power_mode_restore(
     }
 }
 
+/// Delays and debounces OS sleep/hibernate wake broadcasts before re-applying power mode.
+struct ResumeRestoreScheduler {
+    settle_delay: Duration,
+    cooldown: Duration,
+    pending_at: Option<Instant>,
+    last_fired: Option<Instant>,
+}
+
+impl ResumeRestoreScheduler {
+    fn new(settle_delay: Duration, cooldown: Duration) -> Self {
+        Self {
+            settle_delay,
+            cooldown,
+            pending_at: None,
+            last_fired: None,
+        }
+    }
+
+    fn note_resume(&mut self, now: Instant) {
+        if self.pending_at.is_some() {
+            return;
+        }
+        if self
+            .last_fired
+            .is_some_and(|prev| now.duration_since(prev) < self.cooldown)
+        {
+            return;
+        }
+        self.pending_at = Some(now + self.settle_delay);
+    }
+
+    fn poll_due(&mut self, now: Instant) -> bool {
+        if let Some(due) = self.pending_at
+            && now >= due
+        {
+            self.pending_at = None;
+            self.last_fired = Some(now);
+            return true;
+        }
+        false
+    }
+}
+
+#[cfg(windows)]
+static RESUME_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+fn take_resume_pending() -> bool {
+    RESUME_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+#[cfg(not(windows))]
+fn take_resume_pending() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn register_suspend_resume_notification() {
+    use windows_sys::Win32::System::Power::{
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, PowerRegisterSuspendResumeNotification,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+    };
+
+    unsafe extern "system" fn suspend_resume_callback(
+        _context: *const core::ffi::c_void,
+        event_type: u32,
+        _setting: *const core::ffi::c_void,
+    ) -> u32 {
+        if event_type == PBT_APMRESUMEAUTOMATIC || event_type == PBT_APMRESUMESUSPEND {
+            RESUME_PENDING.store(true, std::sync::atomic::Ordering::Release);
+        }
+        0
+    }
+
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| {
+        let params = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+            Callback: Some(suspend_resume_callback),
+            Context: std::ptr::null_mut(),
+        }));
+        let mut reg_handle: *mut core::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: `params` is leaked for process lifetime and callback only writes an atomic bool.
+        let _ = unsafe {
+            PowerRegisterSuspendResumeNotification(
+                DEVICE_NOTIFY_CALLBACK,
+                (params as *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS).cast(),
+                &mut reg_handle,
+            )
+        };
+    });
+}
+
+#[cfg(not(windows))]
+fn register_suspend_resume_notification() {}
+
 fn on_close_request(s: &mut AppState, tx: &mut Tx) -> CloseResponse {
     if !s.minimize_to_tray {
         tx.quit();
@@ -201,6 +298,10 @@ fn main() {
             };
             hotkey::spawn_global_hotkey_listener(hotkey_ctrl, bg_handle.clone());
 
+            if hw.is_live_hardware() {
+                register_suspend_resume_notification();
+            }
+
             spawn_keyboard_idle_hook();
             if should_restore {
                 let hw_restore = Arc::clone(&hw);
@@ -218,6 +319,8 @@ fn main() {
             }
             let cpu_sampler = CpuLoadSampler::new();
             let start = Instant::now();
+            let mut resume_sched =
+                ResumeRestoreScheduler::new(Duration::from_secs(2), Duration::from_secs(5));
             let mut tick_count: u64 = 0;
             let mut hot_streak: u8 = 0;
             let mut cool_streak: u8 = 0;
@@ -234,6 +337,7 @@ fn main() {
                     emergency_on,
                     mut emergency_active,
                     thermal_profile,
+                    restore_on_wake,
                     kb_on,
                     kb_sleep_timeout,
                     kb_mode,
@@ -247,6 +351,7 @@ fn main() {
                         g.emergency_cooling_enabled,
                         g.emergency_active,
                         g.thermal_profile,
+                        g.restore_power_mode_on_startup,
                         g.kb_powered,
                         g.kb_sleep_timeout_seconds,
                         g.kb_mode,
@@ -256,6 +361,35 @@ fn main() {
                         g.custom_fan_curve,
                     )
                 };
+
+                let now = Instant::now();
+                if take_resume_pending() {
+                    resume_sched.note_resume(now);
+                }
+                if resume_sched.poll_due(now) {
+                    let _ = take_resume_pending();
+                    if hw.is_live_hardware() && restore_on_wake {
+                        let mode = crate::state::resolve_restore_power_mode(
+                            hw.capabilities(),
+                            hw.get_power_mode(),
+                        );
+                        match apply_startup_power_mode_restore(
+                            hw.as_ref(),
+                            mode,
+                            Duration::from_millis(1500),
+                        ) {
+                            Ok(()) => {
+                                last_curve_offset = None;
+                            }
+                            Err(err) => {
+                                if let Ok(mut g) = bg.lock() {
+                                    g.pending_hw_error =
+                                        Some(format!("唤醒恢复性能模式失败：{err}"));
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Software keyboard-only idle-sleep fallback (ignores mouse; handles ECs/drivers that ignore Cmd 121:24)
                 if tick_count.is_multiple_of(2) {
@@ -433,15 +567,100 @@ fn keyboard_idle_ms() -> u32 {
     0
 }
 
+fn is_builtin_acpi_keyboard_path(device_name: &str) -> bool {
+    device_name.to_ascii_uppercase().starts_with(r"\\?\ACPI#")
+}
+
+fn should_wake_kb_backlight_for_device(
+    device_name: Option<&str>,
+    has_builtin_acpi_kb: bool,
+) -> bool {
+    let Some(name) = device_name else {
+        return false;
+    };
+    if name.is_empty() {
+        return false;
+    }
+    if has_builtin_acpi_kb {
+        is_builtin_acpi_keyboard_path(name)
+    } else {
+        let upper = name.to_ascii_uppercase();
+        !upper.contains("RDP_KBD") && !upper.contains("MICROSOFT KEYBOARD RID")
+    }
+}
+
 #[cfg(windows)]
 fn spawn_keyboard_idle_hook() {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
+    use windows_sys::Win32::UI::Input::{
+        GetRawInputData, GetRawInputDeviceInfoW, GetRawInputDeviceList, HRAWINPUT, RAWINPUTDEVICE,
+        RAWINPUTDEVICELIST, RAWINPUTHEADER, RID_HEADER, RIDEV_INPUTSINK, RIDI_DEVICENAME,
+        RIM_TYPEKEYBOARD, RegisterRawInputDevices,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
         RegisterClassExW, TranslateMessage, WM_INPUT, WNDCLASSEXW,
     };
+
+    const MAX_DEVICE_CACHE_ENTRIES: usize = 64;
+
+    thread_local! {
+        static HAS_BUILTIN_ACPI_KB: Cell<bool> = const { Cell::new(false) };
+        static DEVICE_WAKE_CACHE: RefCell<HashMap<usize, bool>> = RefCell::new(HashMap::new());
+    }
+
+    fn query_raw_input_device_name(hdevice: HANDLE) -> Option<String> {
+        let mut len: u32 = 0;
+        // SAFETY: Querying required UTF-16 character length with null buffer.
+        let rc = unsafe {
+            GetRawInputDeviceInfoW(hdevice, RIDI_DEVICENAME, std::ptr::null_mut(), &mut len)
+        };
+        if rc == u32::MAX || len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        // SAFETY: `buf` has `len` writable UTF-16 elements.
+        let rc2 = unsafe {
+            GetRawInputDeviceInfoW(hdevice, RIDI_DEVICENAME, buf.as_mut_ptr().cast(), &mut len)
+        };
+        if rc2 == u32::MAX {
+            return None;
+        }
+        let s = String::from_utf16_lossy(&buf);
+        let trimmed = s.trim_end_matches('\0');
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+
+    fn detect_has_builtin_acpi_keyboard() -> bool {
+        let item_size = std::mem::size_of::<RAWINPUTDEVICELIST>() as u32;
+        let mut count: u32 = 0;
+        // SAFETY: Querying device count with null buffer.
+        if unsafe { GetRawInputDeviceList(std::ptr::null_mut(), &mut count, item_size) } == u32::MAX
+            || count == 0
+        {
+            return false;
+        }
+        let mut list = vec![RAWINPUTDEVICELIST::default(); count as usize];
+        // SAFETY: `list` holds `count` writable RAWINPUTDEVICELIST elements.
+        let got = unsafe { GetRawInputDeviceList(list.as_mut_ptr(), &mut count, item_size) };
+        if got == u32::MAX {
+            return false;
+        }
+        list.truncate(got as usize);
+        list.into_iter().any(|dev| {
+            dev.dwType == RIM_TYPEKEYBOARD
+                && !dev.hDevice.is_null()
+                && query_raw_input_device_name(dev.hDevice)
+                    .is_some_and(|name| is_builtin_acpi_keyboard_path(&name))
+        })
+    }
 
     unsafe extern "system" fn raw_input_wnd_proc(
         hwnd: HWND,
@@ -450,7 +669,38 @@ fn spawn_keyboard_idle_hook() {
         lparam: LPARAM,
     ) -> LRESULT {
         if msg == WM_INPUT {
-            touch_keyboard_activity();
+            let mut header = RAWINPUTHEADER::default();
+            let mut size = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+            // SAFETY: Reading only RAWINPUTHEADER for the current WM_INPUT handle.
+            let got = unsafe {
+                GetRawInputData(
+                    lparam as HRAWINPUT,
+                    RID_HEADER,
+                    (&raw mut header).cast(),
+                    &raw mut size,
+                    std::mem::size_of::<RAWINPUTHEADER>() as u32,
+                )
+            };
+            if got != u32::MAX && header.dwType == RIM_TYPEKEYBOARD && !header.hDevice.is_null() {
+                let key = header.hDevice as usize;
+                let has_acpi = HAS_BUILTIN_ACPI_KB.with(Cell::get);
+                let should_wake = DEVICE_WAKE_CACHE.with(|cache| {
+                    if let Some(&cached) = cache.borrow().get(&key) {
+                        return cached;
+                    }
+                    let name = query_raw_input_device_name(header.hDevice);
+                    let allowed = should_wake_kb_backlight_for_device(name.as_deref(), has_acpi);
+                    let mut map = cache.borrow_mut();
+                    if map.len() >= MAX_DEVICE_CACHE_ENTRIES {
+                        map.clear();
+                    }
+                    map.insert(key, allowed);
+                    allowed
+                });
+                if should_wake {
+                    touch_keyboard_activity();
+                }
+            }
             return 0;
         }
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -458,6 +708,7 @@ fn spawn_keyboard_idle_hook() {
 
     touch_keyboard_activity();
     std::thread::spawn(|| unsafe {
+        HAS_BUILTIN_ACPI_KB.with(|flag| flag.set(detect_has_builtin_acpi_keyboard()));
         let hinstance = GetModuleHandleW(std::ptr::null());
         let class_name: Vec<u16> = "ClevoKbRawInput\0".encode_utf16().collect();
         let wc = WNDCLASSEXW {
@@ -1097,5 +1348,70 @@ mod tests {
         assert!(res.is_ok(), "expected retry to succeed: {res:?}");
         assert_eq!(hw.attempts.load(Ordering::SeqCst), 2);
         assert_eq!(hw.get_power_mode(), PowerMode::Performance);
+    }
+
+    #[test]
+    fn resume_restore_scheduler_debounces_duplicate_wake_events_and_delays_apply() {
+        let mut sched = ResumeRestoreScheduler::new(Duration::from_secs(2), Duration::from_secs(5));
+        let t0 = Instant::now();
+
+        sched.note_resume(t0);
+        assert!(!sched.poll_due(t0 + Duration::from_millis(1900)));
+
+        // Second wake broadcast inside settle window must neither push back nor double-fire.
+        sched.note_resume(t0 + Duration::from_millis(500));
+        assert!(sched.poll_due(t0 + Duration::from_secs(2)));
+        assert!(!sched.poll_due(t0 + Duration::from_millis(2500)));
+
+        // Broadcast inside cooldown window is ignored.
+        sched.note_resume(t0 + Duration::from_secs(3));
+        assert!(!sched.poll_due(t0 + Duration::from_secs(6)));
+
+        // Next real sleep/wake after cooldown schedules and fires normally.
+        sched.note_resume(t0 + Duration::from_secs(8));
+        assert!(!sched.poll_due(t0 + Duration::from_millis(9900)));
+        assert!(sched.poll_due(t0 + Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn builtin_keyboard_filter_ignores_external_hid_when_acpi_keyboard_present() {
+        // When a built-in ACPI PS/2 keyboard exists, only ACPI keyboard paths wake the backlight.
+        assert!(should_wake_kb_backlight_for_device(
+            Some(r"\\?\ACPI#MSFT0001#4&2574f154&0#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            true
+        ));
+        assert!(should_wake_kb_backlight_for_device(
+            Some(r"\\?\acpi#pnp0303#4&12345&0#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            true
+        ));
+        assert!(!should_wake_kb_backlight_for_device(
+            Some(r"\\?\HID#VID_41E4&PID_2203&MI_00#9&56fe6b4&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            true
+        ));
+        assert!(!should_wake_kb_backlight_for_device(
+            Some(r"\\?\HID#pendriver&Col05#1&2d595ca7&0&0004#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            true
+        ));
+        assert!(!should_wake_kb_backlight_for_device(
+            Some(r"\\?\Microsoft Keyboard RID\0"),
+            true
+        ));
+        assert!(!should_wake_kb_backlight_for_device(None, true));
+        assert!(!should_wake_kb_backlight_for_device(Some(""), true));
+
+        // Fallback when no ACPI keyboard exists: allow physical HID keyboards but reject virtual/RDP ones.
+        assert!(should_wake_kb_backlight_for_device(
+            Some(r"\\?\HID#VID_048D&PID_C100&MI_00#7&1234&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            false
+        ));
+        assert!(!should_wake_kb_backlight_for_device(
+            Some(r"\\?\Microsoft Keyboard RID\0"),
+            false
+        ));
+        assert!(!should_wake_kb_backlight_for_device(
+            Some(r"\\?\ROOT#RDP_KBD#0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            false
+        ));
+        assert!(!should_wake_kb_backlight_for_device(None, false));
     }
 }
